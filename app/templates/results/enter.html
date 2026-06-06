@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Enter Results – {{ race_class.name }} – {{ race.name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/races/{{ race.id }}/results" class="text-gray-400 hover:text-gray-600">←</a>
+    <div>
+      <div class="text-xs text-gray-400">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-xl font-bold text-gray-900">Enter Results – {{ race_class.name }}</h1>
+    </div>
+  </div>
+
+  {% if entries %}
+  <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/results/enter">
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-4">
+      <div class="px-4 py-3 border-b border-gray-100 bg-gray-50 text-xs text-gray-500">
+        Enter place, time (m:ss.xx or seconds), points, or mark DNF/DNS/DSQ.
+        Leave blank to save later. Time auto-assigns places if places not set.
+      </div>
+
+      {# Desktop table #}
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-xs text-gray-400 border-b border-gray-100">
+              <th class="text-left px-4 py-2 w-16">Bib</th>
+              <th class="text-left px-4 py-2">Entry</th>
+              <th class="text-left px-4 py-2 w-20">Place</th>
+              <th class="text-left px-4 py-2 w-28">Time (m:ss)</th>
+              <th class="text-left px-4 py-2 w-20">Points</th>
+              <th class="text-center px-2 py-2 w-12">DNF</th>
+              <th class="text-center px-2 py-2 w-12">DNS</th>
+              <th class="text-center px-2 py-2 w-12">DSQ</th>
+              <th class="text-left px-4 py-2">Notes</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-50">
+            {% for entry in entries %}
+            {% set r = entry.result %}
+            <tr class="hover:bg-gray-50">
+              <td class="px-4 py-2 font-mono font-bold text-gray-600 text-xs">{{ entry.bib_number or '—' }}</td>
+              <td class="px-4 py-2">
+                <div class="font-medium text-gray-800">{{ entry.display_name }}</div>
+                <div class="text-xs text-gray-400">{{ entry.group_name }}</div>
+              </td>
+              <td class="px-4 py-2">
+                <input type="number" name="entry_{{ entry.id }}_place" min="1"
+                  value="{{ r.place if r and r.place else '' }}"
+                  class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
+              </td>
+              <td class="px-4 py-2">
+                <input type="text" name="entry_{{ entry.id }}_time"
+                  value="{{ r.time_display if r and r.time_seconds else '' }}"
+                  placeholder="1:23.45"
+                  class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400">
+              </td>
+              <td class="px-4 py-2">
+                <input type="number" name="entry_{{ entry.id }}_points" step="0.1" min="0"
+                  value="{{ r.points if r and r.points else '' }}"
+                  class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
+              </td>
+              <td class="px-2 py-2 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dnf" {% if r and r.dnf %}checked{% endif %}
+                  class="w-4 h-4 accent-red-500">
+              </td>
+              <td class="px-2 py-2 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dns" {% if r and r.dns %}checked{% endif %}
+                  class="w-4 h-4 accent-orange-500">
+              </td>
+              <td class="px-2 py-2 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dsq" {% if r and r.dsq %}checked{% endif %}
+                  class="w-4 h-4 accent-yellow-500">
+              </td>
+              <td class="px-4 py-2">
+                <input type="text" name="entry_{{ entry.id }}_notes"
+                  value="{{ r.notes if r and r.notes else '' }}"
+                  placeholder="Optional"
+                  class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-emerald-400">
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {# Mobile cards #}
+      <div class="md:hidden divide-y divide-gray-100">
+        {% for entry in entries %}
+        {% set r = entry.result %}
+        <div class="p-4">
+          <div class="flex items-center gap-2 mb-3">
+            {% if entry.bib_number %}
+            <span class="font-mono font-bold text-lg text-emerald-700 w-10 text-center">{{ entry.bib_number }}</span>
+            {% endif %}
+            <div>
+              <div class="font-semibold text-gray-800 text-sm">{{ entry.display_name }}</div>
+              <div class="text-xs text-gray-400">{{ entry.group_name }}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 mb-2">
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Place</label>
+              <input type="number" name="entry_{{ entry.id }}_place" min="1"
+                value="{{ r.place if r and r.place else '' }}"
+                class="w-full px-3 py-2 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Time</label>
+              <input type="text" name="entry_{{ entry.id }}_time"
+                value="{{ r.time_display if r and r.time_seconds else '' }}"
+                placeholder="1:23.45"
+                class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Points</label>
+              <input type="number" name="entry_{{ entry.id }}_points" step="0.1"
+                value="{{ r.points if r and r.points else '' }}"
+                class="w-full px-3 py-2 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
+            </div>
+          </div>
+          <div class="flex items-center gap-4 mb-2">
+            {% for flag, label, color in [('dnf','DNF','red'),('dns','DNS','orange'),('dsq','DSQ','yellow')] %}
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" name="entry_{{ entry.id }}_{{ flag }}"
+                {% if r and r[flag] %}checked{% endif %}
+                class="w-4 h-4 accent-{{ color }}-500">
+              <span class="text-xs font-medium text-{{ color }}-700">{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          <div>
+            <label class="block text-xs text-gray-500 mb-1">Notes</label>
+            <input type="text" name="entry_{{ entry.id }}_notes"
+              value="{{ r.notes if r and r.notes else '' }}"
+              placeholder="Optional notes"
+              class="w-full px-3 py-2 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-emerald-400">
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="flex gap-3">
+      <button type="submit"
+        class="flex-1 bg-emerald-700 hover:bg-emerald-600 text-white font-semibold py-3 rounded-xl transition">
+        💾 Save All Results
+      </button>
+      <a href="/races/{{ race.id }}/results"
+        class="flex-1 text-center bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-3 rounded-xl transition text-sm">
+        View Results
+      </a>
+    </div>
+  </form>
+  {% else %}
+  <div class="bg-white rounded-xl border border-dashed border-gray-200 p-10 text-center">
+    <div class="text-3xl mb-2">📋</div>
+    <p class="text-gray-400 text-sm">No entries in this class yet.</p>
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/entries"
+      class="inline-block mt-3 text-emerald-700 hover:underline text-sm">
+      Add entries first →
+    </a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

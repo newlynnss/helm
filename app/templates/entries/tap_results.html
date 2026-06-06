@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Results — {{ race_class.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-2xl mx-auto">
+
+  <div class="flex items-center gap-3 mb-4">
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+    <div class="flex-1 min-w-0">
+      <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-lg font-bold text-slate-800 leading-tight">{{ race_class.name }}</h1>
+    </div>
+    <div class="text-xs bg-brass/10 text-brass-dark font-semibold px-3 py-1.5 rounded-full border border-brass/20">
+      Tap to finish
+    </div>
+  </div>
+
+  {# Instructions #}
+  <div class="bg-navy/5 border border-navy/10 rounded-2xl p-3 mb-4 text-xs text-slate-600 flex gap-2 items-start">
+    <span class="text-base flex-shrink-0">👆</span>
+    <span>Tap each participant <strong>as they finish</strong> — in order. Use <span class="font-mono bg-red-100 text-red-600 px-1 rounded">DNF</span> or <span class="font-mono bg-orange-100 text-orange-600 px-1 rounded">DNS</span> for those who didn't finish or start. Tap a name in the finish list to undo.</span>
+  </div>
+
+  <div class="grid gap-4 md:grid-cols-2">
+
+    {# Left — still racing #}
+    <div>
+      <div class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2 px-1">Still Racing</div>
+      <div id="pending-list" class="space-y-2"></div>
+      <div id="empty-pending" class="hidden card p-6 text-center text-slate-400 text-sm border-dashed">
+        All accounted for ✓
+      </div>
+    </div>
+
+    {# Right — finish order #}
+    <div>
+      <div class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2 px-1">Finish Order</div>
+      <div id="finished-list" class="space-y-2"></div>
+      <div id="empty-finished" class="card p-6 text-center text-slate-400 text-sm border-dashed">
+        No finishers yet
+      </div>
+    </div>
+
+  </div>
+
+  {# Save form — hidden inputs populated by JS #}
+  <form id="save-form" method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/tap" class="mt-5">
+    <input type="hidden" name="finish_order" id="finish_order_input">
+    <input type="hidden" name="dnf_ids" id="dnf_ids_input">
+    <input type="hidden" name="dns_ids" id="dns_ids_input">
+    <button type="submit" id="save-btn"
+      class="w-full bg-navy text-white font-bold py-4 rounded-2xl text-base hover:bg-navy-600 transition active:scale-95 shadow-lg">
+      💾 Save Results
+    </button>
+  </form>
+
+</div>
+
+{# Entry data injected for JS #}
+<script>
+const ENTRIES = [
+  {% for e in entries %}
+  {
+    id: {{ e.id }},
+    name: {{ (e.display_name) | tojson }},
+    bib: {{ (e.bib_number or '') | tojson }},
+    group: {{ (e.group_name) | tojson }},
+    hasPriorResult: {% if e.result and e.result.place %}true{% else %}false{% endif %},
+    priorPlace: {{ e.result.place if e.result and e.result.place else 'null' }},
+    priorDnf: {% if e.result and e.result.dnf %}true{% else %}false{% endif %},
+    priorDns: {% if e.result and e.result.dns %}true{% else %}false{% endif %},
+  }{% if not loop.last %},{% endif %}
+  {% endfor %}
+];
+
+// State
+let finished = [];   // [{id, name, bib, group}]
+let dnf = new Set();
+let dns = new Set();
+let pending = [];    // entry ids not yet placed
+
+function init() {
+  // Restore prior results if any
+  const priorFinished = ENTRIES.filter(e => e.priorPlace).sort((a,b) => a.priorPlace - b.priorPlace);
+  const priorDnf = ENTRIES.filter(e => e.priorDnf);
+  const priorDns = ENTRIES.filter(e => e.priorDns);
+  const priorOther = ENTRIES.filter(e => !e.priorPlace && !e.priorDnf && !e.priorDns);
+
+  finished = priorFinished;
+  priorDnf.forEach(e => dnf.add(e.id));
+  priorDns.forEach(e => dns.add(e.id));
+  pending = priorOther.map(e => e.id);
+
+  render();
+}
+
+function render() {
+  const pendingList = document.getElementById('pending-list');
+  const finishedList = document.getElementById('finished-list');
+  const emptyPending = document.getElementById('empty-pending');
+  const emptyFinished = document.getElementById('empty-finished');
+
+  pendingList.innerHTML = '';
+  finishedList.innerHTML = '';
+
+  const finishedIds = new Set(finished.map(e => e.id));
+  const pendingEntries = ENTRIES.filter(e => pending.includes(e.id) && !finishedIds.has(e.id) && !dnf.has(e.id) && !dns.has(e.id));
+
+  emptyPending.classList.toggle('hidden', pendingEntries.length > 0);
+  emptyFinished.classList.toggle('hidden', finished.length > 0 || dnf.size > 0 || dns.size > 0);
+
+  // Pending entries — big tap targets
+  pendingEntries.forEach(entry => {
+    const div = document.createElement('div');
+    div.className = 'relative';
+    div.innerHTML = `
+      <button type="button" onclick="finishEntry(${entry.id})"
+        class="w-full text-left card p-4 hover:border-navy/30 hover:shadow-md active:scale-95 transition cursor-pointer select-none">
+        <div class="flex items-center gap-3">
+          ${entry.bib ? `<span class="font-mono font-bold text-navy text-lg w-10 flex-shrink-0">${entry.bib}</span>` : '<span class="w-10 flex-shrink-0"></span>'}
+          <div class="flex-1 min-w-0">
+            <div class="font-semibold text-slate-800">${entry.name}</div>
+            <div class="text-xs text-slate-400">${entry.group}</div>
+          </div>
+          <span class="text-2xl text-slate-200">→</span>
+        </div>
+      </button>
+      <div class="absolute right-0 top-0 bottom-0 flex flex-col gap-px p-1">
+        <button type="button" onclick="markDnf(${entry.id})"
+          class="flex-1 bg-red-100 hover:bg-red-200 text-red-600 text-xs font-bold px-2 rounded-lg transition">DNF</button>
+        <button type="button" onclick="markDns(${entry.id})"
+          class="flex-1 bg-orange-100 hover:bg-orange-200 text-orange-600 text-xs font-bold px-2 rounded-lg transition">DNS</button>
+      </div>
+    `;
+    pendingList.appendChild(div);
+  });
+
+  // Finished — in order, tappable to undo
+  finished.forEach((entry, idx) => {
+    const place = idx + 1;
+    const medal = place === 1 ? '🥇' : place === 2 ? '🥈' : place === 3 ? '🥉' : null;
+    const div = document.createElement('div');
+    div.className = 'card flex items-center gap-3 px-4 py-3';
+    div.innerHTML = `
+      <div class="w-10 flex-shrink-0 text-center">
+        ${medal ? `<span class="text-2xl">${medal}</span>` : `<span class="font-bold text-navy text-lg">${place}</span>`}
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="font-semibold text-slate-800 text-sm">${entry.name}</div>
+        <div class="text-xs text-slate-400">${entry.group}</div>
+      </div>
+      ${entry.bib ? `<span class="font-mono text-xs text-slate-400">#${entry.bib}</span>` : ''}
+      <button type="button" onclick="undoFinish(${entry.id})"
+        class="text-slate-300 hover:text-red-500 text-xl leading-none ml-2 flex-shrink-0" title="Undo">↩</button>
+    `;
+    finishedList.appendChild(div);
+  });
+
+  // DNF entries
+  dnf.forEach(id => {
+    const entry = ENTRIES.find(e => e.id === id);
+    if (!entry) return;
+    const div = document.createElement('div');
+    div.className = 'card flex items-center gap-3 px-4 py-3 opacity-60';
+    div.innerHTML = `
+      <span class="text-xs font-bold bg-red-100 text-red-600 px-2 py-1 rounded-lg flex-shrink-0">DNF</span>
+      <div class="flex-1 min-w-0">
+        <div class="font-semibold text-slate-700 text-sm">${entry.name}</div>
+      </div>
+      <button type="button" onclick="undoDnf(${id})"
+        class="text-slate-300 hover:text-red-500 text-xl leading-none flex-shrink-0">↩</button>
+    `;
+    finishedList.appendChild(div);
+  });
+
+  // DNS entries
+  dns.forEach(id => {
+    const entry = ENTRIES.find(e => e.id === id);
+    if (!entry) return;
+    const div = document.createElement('div');
+    div.className = 'card flex items-center gap-3 px-4 py-3 opacity-60';
+    div.innerHTML = `
+      <span class="text-xs font-bold bg-orange-100 text-orange-600 px-2 py-1 rounded-lg flex-shrink-0">DNS</span>
+      <div class="flex-1 min-w-0">
+        <div class="font-semibold text-slate-700 text-sm">${entry.name}</div>
+      </div>
+      <button type="button" onclick="undoDns(${id})"
+        class="text-slate-300 hover:text-red-500 text-xl leading-none flex-shrink-0">↩</button>
+    `;
+    finishedList.appendChild(div);
+  });
+
+  // Update hidden inputs
+  document.getElementById('finish_order_input').value = finished.map(e => e.id).join(',');
+  document.getElementById('dnf_ids_input').value = [...dnf].join(',');
+  document.getElementById('dns_ids_input').value = [...dns].join(',');
+}
+
+function finishEntry(id) {
+  const entry = ENTRIES.find(e => e.id === id);
+  if (!entry) return;
+  pending = pending.filter(i => i !== id);
+  finished.push(entry);
+  render();
+}
+
+function markDnf(id) {
+  pending = pending.filter(i => i !== id);
+  dnf.add(id);
+  render();
+}
+
+function markDns(id) {
+  pending = pending.filter(i => i !== id);
+  dns.add(id);
+  render();
+}
+
+function undoFinish(id) {
+  finished = finished.filter(e => e.id !== id);
+  pending.push(id);
+  render();
+}
+
+function undoDnf(id) {
+  dnf.delete(id);
+  pending.push(id);
+  render();
+}
+
+function undoDns(id) {
+  dns.delete(id);
+  pending.push(id);
+  render();
+}
+
+init();
+</script>
+{% endblock %}

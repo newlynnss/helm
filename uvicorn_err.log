@@ -1,0 +1,9 @@
+INFO:     Will watch for changes in these directories: ['C:\\Users\\alexs\\OneDrive\\Documents\\home\\Projects\\Single\\Current\\ScoutEventManager']
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [5292] using WatchFiles
+INFO:     Started server process [11344]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in '.venv\Lib\site-packages\pip\_vendor\urllib3\contrib\_appengine_environ.py', '.venv\Lib\site-packages\pip\_vendor\urllib3\contrib\__init__.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for connections to close. (CTRL+C to force quit)

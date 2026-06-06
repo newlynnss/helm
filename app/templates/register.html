@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0c1b33">
+  <link rel="manifest" href="/static/manifest.json">
+  <title>Create Account — Helm</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33',600:'#0a1729'},brass:{DEFAULT:'#c8982a'}}}}}</script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-[#0c1b33] via-[#1a3250] to-[#0c2a40] flex items-center justify-center p-4">
+  <div class="w-full max-w-sm">
+
+    <div class="text-center mb-6">
+      <div class="text-5xl mb-2">⚓</div>
+      <h1 class="text-xl font-bold text-white tracking-wide">Helm</h1>
+      <p class="text-[#c8982a] text-xs mt-0.5 uppercase tracking-wider">Create Account</p>
+    </div>
+
+    {% if msg %}
+    <div class="mb-4 px-4 py-3 rounded-xl text-sm bg-red-500/20 text-red-200 border border-red-500/30">{{ msg }}</div>
+    {% endif %}
+
+    <div class="bg-white rounded-2xl shadow-2xl p-6">
+      <form method="post" action="/auth/register" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">Full Name</label>
+          <input type="text" name="full_name" value="{{ form.full_name if form else '' }}"
+            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
+            placeholder="Scout Leader Name">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">Username <span class="text-red-500">*</span></label>
+          <input type="text" name="username" required value="{{ form.username if form else '' }}"
+            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">Email <span class="text-red-500">*</span></label>
+          <input type="email" name="email" required value="{{ form.email if form else '' }}"
+            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
+            placeholder="you@example.com">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">Password <span class="text-red-500">*</span></label>
+          <input type="password" name="password" required minlength="8"
+            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
+            placeholder="Min 8 characters">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">Confirm Password <span class="text-red-500">*</span></label>
+          <input type="password" name="password2" required
+            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
+            placeholder="Repeat password">
+        </div>
+        <button type="submit"
+          class="w-full bg-[#0c1b33] hover:bg-[#0a1729] text-white font-semibold py-3.5 px-4 rounded-xl transition active:scale-95 text-sm">
+          Create Account →
+        </button>
+      </form>
+      <div class="mt-4 pt-4 border-t border-slate-100 text-center">
+        <a href="/auth/login" class="text-sm text-[#0c1b33] hover:underline font-medium">← Back to sign in</a>
+      </div>
+    </div>
+    <p class="text-center text-xs text-white/30 mt-4">First registered user becomes administrator.</p>
+  </div>
+</body>
+</html>

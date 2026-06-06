@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Admin – Scout Event Manager{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-4xl mx-auto">
+  <h1 class="text-xl font-bold text-gray-900 mb-5">Admin Dashboard</h1>
+
+  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
+    {% for label, val, color in [
+      ('Users', stats.users, 'blue'),
+      ('Events', stats.events, 'emerald'),
+      ('Groups', stats.groups, 'purple'),
+      ('Entries', stats.entries, 'amber'),
+      ('Results', stats.results, 'green')
+    ] %}
+    <div class="bg-white rounded-xl p-4 shadow-sm border border-gray-100 text-center">
+      <div class="text-2xl font-bold text-{{ color }}-600">{{ val }}</div>
+      <div class="text-xs text-gray-400 mt-0.5">{{ label }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="grid sm:grid-cols-2 gap-3">
+    <a href="/admin/users" class="flex items-center gap-4 bg-white border border-gray-200 hover:border-blue-300 rounded-xl px-5 py-4 shadow-sm transition">
+      <span class="text-2xl">👤</span>
+      <div>
+        <div class="font-semibold text-gray-800">User Management</div>
+        <div class="text-xs text-gray-500">Create accounts, set roles, reset passwords</div>
+      </div>
+    </a>
+    <a href="/groups" class="flex items-center gap-4 bg-white border border-gray-200 hover:border-purple-300 rounded-xl px-5 py-4 shadow-sm transition">
+      <span class="text-2xl">👥</span>
+      <div>
+        <div class="font-semibold text-gray-800">Groups</div>
+        <div class="text-xs text-gray-500">Scout packs, crews, participants</div>
+      </div>
+    </a>
+    <a href="/events" class="flex items-center gap-4 bg-white border border-gray-200 hover:border-emerald-300 rounded-xl px-5 py-4 shadow-sm transition">
+      <span class="text-2xl">📅</span>
+      <div>
+        <div class="font-semibold text-gray-800">All Events</div>
+        <div class="text-xs text-gray-500">View and manage all events</div>
+      </div>
+    </a>
+    <a href="/events/create" class="flex items-center gap-4 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl px-5 py-4 shadow-sm transition">
+      <span class="text-2xl">➕</span>
+      <div>
+        <div class="font-semibold">Create Event</div>
+        <div class="text-xs text-emerald-200">Set up a new regatta or competition</div>
+      </div>
+    </a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-slate-800">
+      Good {% if today.hour < 12 %}morning{% elif today.hour < 17 %}afternoon{% else %}evening{% endif %},
+      {{ (current_user.full_name or current_user.username).split()[0] }}
+    </h1>
+    <p class="text-slate-400 text-sm mt-0.5">{{ today.strftime('%A, %d %B %Y') }}</p>
+  </div>
+
+  {# Stats #}
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+    <div class="card p-4">
+      <div class="text-3xl font-bold text-navy">{{ stats.events }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Events</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-3xl font-bold text-navy">{{ stats.groups }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Groups</div>
+    </div>
+    {% if current_user.role == 'admin' %}
+    <div class="card p-4">
+      <div class="text-3xl font-bold text-brass">{{ stats.entries }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Entries</div>
+    </div>
+    <div class="card p-4">
+      <div class="text-3xl font-bold text-brass">{{ stats.results }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Results</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-4">
+    {# Upcoming events #}
+    <div class="card overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+        <h2 class="font-semibold text-slate-700 text-sm">📅 Upcoming Events</h2>
+        <a href="/events" class="text-xs text-navy hover:underline font-medium">All events →</a>
+      </div>
+      {% if upcoming %}
+      <ul class="divide-y divide-slate-50">
+        {% for event in upcoming %}
+        <li>
+          <a href="/events/{{ event.id }}" class="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition">
+            <div class="flex-shrink-0 bg-navy/10 rounded-xl text-center w-12 py-1.5">
+              <div class="text-xl font-bold text-navy leading-none">{{ event.start_date.strftime('%d') }}</div>
+              <div class="text-[10px] text-navy/60 uppercase">{{ event.start_date.strftime('%b') }}</div>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-medium text-slate-800 truncate">{{ event.name }}</div>
+              <div class="text-xs text-slate-400 truncate">{{ event.location or 'Location TBC' }}</div>
+            </div>
+            <span class="text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0
+              {% if event.status == 'active' %}bg-emerald-100 text-emerald-700
+              {% elif event.status == 'published' %}bg-blue-100 text-blue-700
+              {% elif event.status == 'completed' %}bg-slate-100 text-slate-500
+              {% else %}bg-amber-100 text-amber-700{% endif %}">
+              {{ event.status }}
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="px-4 py-10 text-center text-slate-400 text-sm">No upcoming events</div>
+      {% endif %}
+    </div>
+
+    {# Quick actions #}
+    <div class="space-y-3">
+      {% if current_user.role in ['admin', 'organiser'] %}
+      <a href="/events/create"
+        class="flex items-center gap-4 bg-navy hover:bg-navy-600 text-white rounded-2xl px-5 py-4 transition shadow-md active:scale-95">
+        <span class="text-3xl">➕</span>
+        <div>
+          <div class="font-bold">Create New Event</div>
+          <div class="text-xs text-white/60">Set up a new regatta or competition</div>
+        </div>
+      </a>
+      {% endif %}
+
+      <a href="/events"
+        class="flex items-center gap-4 card px-5 py-4 hover:border-navy/30 transition active:scale-95">
+        <span class="text-3xl">📅</span>
+        <div>
+          <div class="font-semibold text-slate-800">Browse Events</div>
+          <div class="text-xs text-slate-500">View races, entries and results</div>
+        </div>
+        <span class="ml-auto text-slate-300">→</span>
+      </a>
+
+      <a href="/groups"
+        class="flex items-center gap-4 card px-5 py-4 hover:border-navy/30 transition active:scale-95">
+        <span class="text-3xl">⛵</span>
+        <div>
+          <div class="font-semibold text-slate-800">Groups &amp; Members</div>
+          <div class="text-xs text-slate-500">Scout packs, crews, participants</div>
+        </div>
+        <span class="ml-auto text-slate-300">→</span>
+      </a>
+
+      {% if current_user.role == 'admin' %}
+      <a href="/admin/users"
+        class="flex items-center gap-4 card px-5 py-4 hover:border-navy/30 transition active:scale-95">
+        <span class="text-3xl">👤</span>
+        <div>
+          <div class="font-semibold text-slate-800">Manage Users</div>
+          <div class="text-xs text-slate-500">Accounts, roles, access codes</div>
+        </div>
+        <span class="ml-auto text-slate-300">→</span>
+      </a>
+      {% endif %}
+
+      {# Staff assigned events #}
+      {% if current_user.role == 'staff' and recent_events %}
+      <div class="card overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 text-sm font-semibold text-slate-700">My Assigned Events</div>
+        <ul class="divide-y divide-slate-50">
+          {% for event in recent_events[:3] %}
+          <li>
+            <a href="/events/{{ event.id }}" class="flex items-center justify-between px-4 py-3 hover:bg-slate-50 transition">
+              <span class="text-sm text-slate-700">{{ event.name }}</span>
+              <span class="text-xs text-slate-400">{{ event.start_date.strftime('%d %b') }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

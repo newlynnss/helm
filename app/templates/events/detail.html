@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block title %}{{ event.name }} — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  {# Header #}
+  <div class="flex items-start justify-between gap-3 mb-3">
+    <div class="flex items-center gap-3">
+      <a href="/events" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+      <div>
+        <h1 class="text-xl font-bold text-slate-800 leading-tight">{{ event.name }}</h1>
+        <div class="text-sm text-slate-400 mt-0.5">
+          📍 {{ event.location or 'Location TBC' }} ·
+          {{ event.start_date.strftime('%d %b') }}{% if event.end_date != event.start_date %} – {{ event.end_date.strftime('%d %b %Y') }}{% else %} {{ event.start_date.strftime('%Y') }}{% endif %}
+        </div>
+      </div>
+    </div>
+    <span class="flex-shrink-0 text-xs font-bold px-2.5 py-1.5 rounded-full
+      {% if event.status == 'active' %}bg-emerald-100 text-emerald-700
+      {% elif event.status == 'published' %}bg-blue-100 text-blue-700
+      {% elif event.status == 'completed' %}bg-slate-100 text-slate-500
+      {% elif event.status == 'cancelled' %}bg-red-100 text-red-600
+      {% else %}bg-amber-100 text-amber-700{% endif %}">
+      {{ event.status }}
+    </span>
+  </div>
+
+  {% if event.description %}
+  <div class="card p-4 mb-4 text-sm text-slate-600">{{ event.description }}</div>
+  {% endif %}
+
+  {# Action bar #}
+  {% if can_manage %}
+  <div class="flex flex-wrap gap-2 mb-5">
+    <a href="/events/{{ event.id }}/races/create"
+      class="text-sm bg-navy text-white font-semibold px-4 py-2.5 rounded-xl hover:bg-navy-600 transition">
+      ➕ Add Race
+    </a>
+    <a href="/events/{{ event.id }}/edit"
+      class="text-sm card px-4 py-2.5 text-slate-700 hover:border-navy/30 transition font-medium">
+      ✏️ Edit Event
+    </a>
+    <a href="/events/{{ event.id }}/staff"
+      class="text-sm card px-4 py-2.5 text-slate-700 hover:border-navy/30 transition font-medium">
+      👥 Staff & Volunteers
+    </a>
+    <a href="/events/{{ event.id }}/results"
+      class="text-sm card px-4 py-2.5 text-slate-700 hover:border-navy/30 transition font-medium">
+      🏆 Overall Results
+    </a>
+    <a href="/events/{{ event.id }}/results/export/csv"
+      class="text-sm card px-4 py-2.5 text-slate-500 hover:border-navy/30 transition font-medium">
+      📥 Export CSV
+    </a>
+  </div>
+  {% else %}
+  <div class="flex flex-wrap gap-2 mb-5">
+    <a href="/events/{{ event.id }}/results"
+      class="text-sm bg-navy text-white font-semibold px-4 py-2.5 rounded-xl hover:bg-navy-600 transition">
+      🏆 View Results
+    </a>
+  </div>
+  {% endif %}
+
+  <div class="grid md:grid-cols-3 gap-4">
+
+    {# Races list — main column #}
+    <div class="md:col-span-2 space-y-3">
+      <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1">
+        Races &amp; Activities ({{ event.races | length }})
+      </h2>
+      {% if event.races %}
+      {% for race in event.races | sort(attribute='sort_order') %}
+      <a href="/races/{{ race.id }}"
+        class="card flex items-start gap-3 p-4 hover:border-navy/20 hover:shadow-md transition block">
+        <div class="flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center text-xl
+          {% if race.activity_type == 'race' %}bg-blue-100{% else %}bg-purple-100{% endif %}">
+          {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-sm text-slate-800 truncate">{{ race.name }}</span>
+            <span class="flex-shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full
+              {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+              {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+              {% elif race.status == 'cancelled' %}bg-red-100 text-red-500
+              {% else %}bg-amber-100 text-amber-700{% endif %}">
+              {{ race.status }}
+            </span>
+          </div>
+          <div class="text-xs text-slate-400 mt-1 flex flex-wrap gap-x-3">
+            {% if race.race_date %}<span>📆 {{ race.race_date.strftime('%d %b') }}{% if race.race_time %} {{ race.race_time }}{% endif %}</span>{% endif %}
+            <span>{{ race.classes | length }} class{% if race.classes | length != 1 %}es{% endif %}</span>
+            <span>{{ race_stats[race.id].entries }} entr{% if race_stats[race.id].entries != 1 %}ies{% else %}y{% endif %}</span>
+            {% if race_stats[race.id].results %}<span class="text-emerald-600">✓ {{ race_stats[race.id].results }} results</span>{% endif %}
+          </div>
+        </div>
+      </a>
+      {% endfor %}
+      {% else %}
+      <div class="card p-8 text-center border-dashed">
+        <div class="text-3xl mb-2">🚣</div>
+        <p class="text-slate-400 text-sm">No races added yet.</p>
+        {% if can_manage %}
+        <a href="/events/{{ event.id }}/races/create"
+          class="inline-block mt-3 bg-navy text-white text-sm px-4 py-2 rounded-xl hover:bg-navy-600 transition">
+          Add First Race
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {# Sidebar #}
+    <div class="space-y-3">
+
+      {# Organiser #}
+      <div class="card p-4">
+        <div class="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-2">Organiser</div>
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 bg-navy/10 rounded-xl flex items-center justify-center text-navy font-bold text-sm">
+            {{ (event.organiser.full_name or event.organiser.username)[0].upper() }}
+          </div>
+          <div>
+            <div class="text-sm font-medium text-slate-700">{{ event.organiser.full_name or event.organiser.username }}</div>
+            <div class="text-xs text-slate-400">organiser</div>
+          </div>
+        </div>
+      </div>
+
+      {# Staff & volunteers #}
+      {% if event.assignments %}
+      <div class="card p-4">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Team</div>
+          {% if can_manage %}
+          <a href="/events/{{ event.id }}/staff" class="text-xs text-navy hover:underline">Manage →</a>
+          {% endif %}
+        </div>
+        <ul class="space-y-2">
+          {% for a in event.assignments %}
+          <li class="flex items-center gap-2">
+            <div class="w-7 h-7 bg-slate-100 rounded-lg flex items-center justify-center text-xs font-bold text-slate-600 flex-shrink-0">
+              {{ (a.user.full_name or a.user.username)[0].upper() }}
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-medium text-slate-700 truncate">{{ a.user.full_name or a.user.username }}</div>
+            </div>
+            <span class="text-xs px-1.5 py-0.5 rounded font-medium
+              {% if a.assignment_role == 'staff' %}bg-blue-100 text-blue-600
+              {% else %}bg-amber-100 text-amber-600{% endif %}">
+              {{ a.assignment_role }}
+            </span>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% elif can_manage %}
+      <div class="card p-4 text-center text-sm text-slate-400">
+        <p class="mb-2">No team assigned yet</p>
+        <a href="/events/{{ event.id }}/staff" class="text-xs text-navy hover:underline">Assign staff →</a>
+      </div>
+      {% endif %}
+
+      {# Registration panel #}
+      {% if can_manage %}
+      <div class="card overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
+          <span class="text-lg">🔗</span>
+          <span class="font-semibold text-sm text-slate-700">Public Registration</span>
+        </div>
+        {% if event.registration_code %}
+        <div class="p-4 space-y-3">
+          <div>
+            <div class="text-xs text-slate-400 mb-1">Registration link</div>
+            <div class="font-mono text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-navy font-semibold tracking-wider select-all">
+              {{ request.url.scheme }}://{{ request.url.netloc }}/register/{{ event.registration_code }}
+            </div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400 mb-1">Event code</div>
+            <div class="font-mono text-lg bg-brass/10 text-brass-dark border border-brass/20 rounded-xl px-3 py-2 font-bold tracking-widest text-center select-all">
+              {{ event.registration_code }}
+            </div>
+          </div>
+          <form method="post" action="/events/{{ event.id }}/registration/disable"
+            onsubmit="return confirm('Disable public registration? The link will stop working.')">
+            <button type="submit"
+              class="w-full text-xs text-red-500 border border-red-200 rounded-xl py-2 hover:bg-red-50 transition">
+              Disable Registration
+            </button>
+          </form>
+        </div>
+        {% else %}
+        <div class="p-4">
+          <p class="text-xs text-slate-400 mb-3">Generate a code so groups can self-register participants and select their races.</p>
+          <form method="post" action="/events/{{ event.id }}/registration/enable">
+            <button type="submit"
+              class="w-full bg-navy text-white text-sm font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition">
+              Enable Registration
+            </button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {# Broadcast message panel #}
+      {% if can_manage %}
+      <div class="card overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
+          <span class="text-lg">📢</span>
+          <span class="font-semibold text-sm text-slate-700">Broadcast Message</span>
+        </div>
+        <form method="post" action="/events/{{ event.id }}/broadcast" class="p-4 space-y-3">
+          <textarea name="message" required rows="2" maxlength="280"
+            class="input resize-none text-sm"
+            placeholder="Send a message to everyone connected to this event…"></textarea>
+          <button type="submit"
+            class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
+            📢 Send to All
+          </button>
+        </form>
+        <div class="px-4 pb-3 text-xs text-slate-400">
+          Appears instantly as a banner for all connected users.
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

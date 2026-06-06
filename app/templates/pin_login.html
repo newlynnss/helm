@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0c1b33">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="/static/manifest.json">
+  <title>Access Code — Helm</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33'},brass:{DEFAULT:'#c8982a'}}}}}</script>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-[#0c1b33] via-[#1a3250] to-[#0c2a40] flex items-center justify-center p-4">
+  <div class="w-full max-w-sm">
+
+    <div class="text-center mb-8">
+      <div class="text-6xl mb-3">🔑</div>
+      <h1 class="text-2xl font-bold text-white">Enter Your Code</h1>
+      <p class="text-white/60 text-sm mt-2">Your organiser will have given you a<br>6-character access code.</p>
+    </div>
+
+    {% if msg %}
+    <div class="mb-5 px-4 py-3 rounded-xl text-sm bg-red-500/20 text-red-200 border border-red-500/30 text-center">
+      ⚠️ {{ msg }}
+    </div>
+    {% endif %}
+
+    <div class="bg-white rounded-2xl shadow-2xl p-6">
+      <form method="post" action="/auth/join" class="space-y-5">
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-2 text-center">Access Code</label>
+          <input type="text" name="access_code" required
+            value="{{ entered_code or '' }}"
+            autocomplete="off" autocorrect="off" autocapitalize="characters"
+            maxlength="10"
+            class="w-full px-4 py-5 border-2 border-slate-300 rounded-2xl text-3xl font-mono font-bold text-center tracking-[0.3em] text-[#0c1b33] focus:outline-none focus:border-[#c8982a] focus:ring-2 focus:ring-[#c8982a]/20 transition uppercase"
+            placeholder="XXX-XXX"
+            oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')">
+          <p class="text-center text-xs text-slate-400 mt-2">e.g. SEA-4X2</p>
+        </div>
+        <button type="submit"
+          class="w-full bg-[#0c1b33] hover:bg-[#0a1729] text-white font-bold py-4 rounded-2xl transition active:scale-95 text-lg">
+          🚢 Go
+        </button>
+      </form>
+    </div>
+
+    <div class="mt-6 text-center space-y-2">
+      <p class="text-white/40 text-xs">Don't have a code? Ask your event organiser.</p>
+      <a href="/auth/login" class="text-white/50 hover:text-white text-xs underline transition">
+        ← Staff / Organiser sign in
+      </a>
+    </div>
+  </div>
+
+  <script>
+    // Auto-format code as user types: insert dash after 3 chars
+    document.querySelector('input[name="access_code"]').addEventListener('input', function() {
+      let v = this.value.replace(/-/g, '').toUpperCase();
+      if (v.length > 3) v = v.slice(0, 3) + '-' + v.slice(3, 6);
+      this.value = v;
+    });
+  </script>
+</body>
+</html>

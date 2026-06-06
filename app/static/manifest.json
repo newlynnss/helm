@@ -1,0 +1,31 @@
+{
+  "name": "Helm — Sea Scout Event Manager",
+  "short_name": "Helm",
+  "description": "Sea Scout regatta and competition event management",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c1b33",
+  "theme_color": "#0c1b33",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "My Races",  "url": "/my-races",  "description": "View your assigned races" },
+    { "name": "Events",    "url": "/events",    "description": "Browse all events" },
+    { "name": "Enter Code","url": "/auth/join", "description": "Sign in with access code" }
+  ],
+  "categories": ["sports", "productivity"],
+  "lang": "en-GB"
+}

@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Staff & Volunteers – {{ event.name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto">
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/events/{{ event.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+    <div>
+      <h1 class="text-xl font-bold text-slate-800">Staff &amp; Volunteers</h1>
+      <p class="text-sm text-slate-400">{{ event.name }}</p>
+    </div>
+  </div>
+
+  {# Flash shows the access code after creation #}
+
+  {# Current assignments #}
+  <div class="card overflow-hidden mb-4">
+    <div class="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-700">
+      Current Assignments ({{ event.assignments | length }})
+    </div>
+    {% if event.assignments %}
+    <ul class="divide-y divide-slate-50">
+      {% for a in event.assignments %}
+      <li class="flex items-center gap-3 px-4 py-3">
+        <div class="w-9 h-9 bg-navy/10 text-navy rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0">
+          {{ (a.user.full_name or a.user.username)[0].upper() }}
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium text-slate-800">{{ a.user.full_name or a.user.username }}</div>
+          <div class="text-xs text-slate-400 flex flex-wrap gap-x-2 mt-0.5">
+            {% if a.user.access_code %}
+              <span class="font-mono bg-brass/10 text-brass-dark px-1.5 py-0.5 rounded font-semibold tracking-widest">{{ a.user.access_code }}</span>
+            {% else %}
+              <span>{{ a.user.email }}</span>
+            {% endif %}
+            <span class="text-slate-300">·</span>
+            <span>{{ a.user.role }}</span>
+          </div>
+        </div>
+        <span class="text-xs px-2 py-1 rounded-full font-medium flex-shrink-0
+          {% if a.assignment_role == 'staff' %}bg-blue-100 text-blue-700{% else %}bg-amber-100 text-amber-700{% endif %}">
+          {{ a.assignment_role }}
+        </span>
+        <form method="post" action="/events/{{ event.id }}/staff/{{ a.id }}/remove"
+          onsubmit="return confirm('Remove {{ a.user.full_name or a.user.username }} from this event?')">
+          <button type="submit" class="text-slate-300 hover:text-red-500 transition text-xl leading-none">×</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="px-4 py-8 text-center text-slate-400 text-sm">No staff or volunteers assigned yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="grid sm:grid-cols-2 gap-4">
+
+    {# Create new volunteer #}
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100">
+        <div class="font-semibold text-sm text-slate-700">➕ Create New Volunteer</div>
+        <div class="text-xs text-slate-400 mt-0.5">Creates an account with an access code instantly</div>
+      </div>
+      <form method="post" action="/events/{{ event.id }}/staff/create-volunteer" class="p-4 space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Full Name <span class="text-red-500">*</span></label>
+          <input type="text" name="full_name" required class="input text-sm py-2.5" placeholder="e.g. Jane Smith">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Event Role</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-amber-400 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50 transition">
+              <input type="radio" name="assignment_role" value="volunteer" checked class="accent-amber-600">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Volunteer</div>
+                <div class="text-xs text-slate-400">Enter results</div>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-blue-400 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50 transition">
+              <input type="radio" name="assignment_role" value="staff" class="accent-blue-600">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Staff</div>
+                <div class="text-xs text-slate-400">Manage entries</div>
+              </div>
+            </label>
+          </div>
+        </div>
+        <button type="submit"
+          class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
+          Create &amp; Assign →
+        </button>
+      </form>
+    </div>
+
+    {# Assign existing user #}
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100">
+        <div class="font-semibold text-sm text-slate-700">👤 Assign Existing User</div>
+        <div class="text-xs text-slate-400 mt-0.5">Add someone who already has an account</div>
+      </div>
+      {% if available_users %}
+      <form method="post" action="/events/{{ event.id }}/staff/add" class="p-4 space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">User</label>
+          <select name="user_id" required class="input text-sm py-2.5 bg-white">
+            <option value="">Select a user…</option>
+            {% for u in available_users %}
+            <option value="{{ u.id }}">{{ u.full_name or u.username }} – {{ u.role }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Event Role</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-blue-400 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50 transition">
+              <input type="radio" name="assignment_role" value="staff" checked class="accent-blue-600">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Staff</div>
+                <div class="text-xs text-slate-400">Manage entries</div>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-amber-400 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50 transition">
+              <input type="radio" name="assignment_role" value="volunteer" class="accent-amber-600">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Volunteer</div>
+                <div class="text-xs text-slate-400">Enter results</div>
+              </div>
+            </label>
+          </div>
+        </div>
+        <button type="submit"
+          class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
+          Assign to Event
+        </button>
+      </form>
+      {% else %}
+      <div class="p-6 text-center text-sm text-slate-400">
+        All registered users are already assigned to this event.
+      </div>
+      {% endif %}
+    </div>
+
+  </div>
+
+  <div class="mt-4 bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs text-blue-700">
+    <strong>Tip:</strong> When you create a new volunteer, their access code is shown in the confirmation
+    banner above — share it with them so they can sign in at <strong>/auth/join</strong>.
+    Codes can also be viewed and regenerated in <a href="/admin/users" class="underline">Admin → Users</a>.
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Results — {{ race.name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  <div class="flex items-start justify-between gap-3 mb-4">
+    <div class="flex items-center gap-3">
+      <a href="/races/{{ race.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+      <div>
+        <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }}</div>
+        <h1 class="text-xl font-bold text-slate-800">{{ race.name }}</h1>
+        {% if race.race_date %}
+        <div class="text-xs text-slate-400 mt-0.5">
+          {{ race.race_date.strftime('%d %b %Y') }}{% if race.race_time %} · {{ race.race_time }}{% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {# Live indicator #}
+    {% if race.status == 'active' %}
+    <div class="flex items-center gap-1.5 bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1.5 rounded-full animate-pulse flex-shrink-0">
+      <span class="w-2 h-2 bg-emerald-500 rounded-full"></span> LIVE
+    </div>
+    {% endif %}
+  </div>
+
+  {# Action bar #}
+  <div class="flex flex-wrap gap-2 mb-5">
+    {% if can_enter %}
+      {% for rc in race.classes %}
+      <a href="/races/{{ race.id }}/classes/{{ rc.id }}/results/enter"
+        class="text-sm bg-brass text-white font-semibold px-4 py-2.5 rounded-xl hover:bg-brass-dark transition">
+        ✏️ {{ rc.name }}
+      </a>
+      {% endfor %}
+    {% endif %}
+    <div class="flex gap-1.5 ml-auto">
+      <a href="/races/{{ race.id }}/startlist/export/pdf"
+        class="text-xs border border-slate-200 text-slate-600 px-3 py-2 rounded-xl hover:bg-slate-50 transition font-medium">
+        🖨️ Start List
+      </a>
+      <a href="/races/{{ race.id }}/results/export/csv"
+        class="text-xs border border-slate-200 text-slate-600 px-3 py-2 rounded-xl hover:bg-slate-50 transition font-medium">
+        📥 CSV
+      </a>
+      <a href="/races/{{ race.id }}/results/export/pdf"
+        class="text-xs border border-slate-200 text-slate-600 px-3 py-2 rounded-xl hover:bg-slate-50 transition font-medium">
+        📄 PDF
+      </a>
+    </div>
+  </div>
+
+  {# Per-class results #}
+  {% for rc in race.classes | sort(attribute='sort_order') %}
+  {% set active_entries = rc.entries | rejectattr('status', 'equalto', 'scratched') | list %}
+  {% if active_entries %}
+  <div class="card overflow-hidden mb-4">
+    <div class="flex items-center justify-between px-4 py-3 bg-navy text-white">
+      <h2 class="font-bold text-sm">{{ rc.name }}</h2>
+      <div class="flex items-center gap-3">
+        <span class="text-xs text-white/60">{{ active_entries | length }} entries</span>
+        {% if can_enter %}
+        <a href="/races/{{ race.id }}/classes/{{ rc.id }}/results/enter"
+          class="text-xs bg-brass text-white px-3 py-1.5 rounded-lg hover:bg-brass-dark transition font-medium">
+          ✏️ Edit
+        </a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
+            <th class="text-center px-3 py-2 w-12">Pos</th>
+            <th class="text-left px-4 py-2 w-14">Bib</th>
+            <th class="text-left px-4 py-2">Entry</th>
+            <th class="text-left px-4 py-2 hidden sm:table-cell">Group</th>
+            <th class="text-right px-4 py-2">Time</th>
+            <th class="text-right px-4 py-2">Points</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-50">
+          {% set finished = active_entries | selectattr('result') | selectattr('result.place') | rejectattr('result.dnf') | rejectattr('result.dns') | rejectattr('result.dsq') | sort(attribute='result.place') | list %}
+          {% set unfinished = active_entries | selectattr('result') | selectattr('result.dnf') | list
+             + (active_entries | selectattr('result') | selectattr('result.dns') | list)
+             + (active_entries | selectattr('result') | selectattr('result.dsq') | list) %}
+          {% set pending = active_entries | rejectattr('result') | list %}
+
+          {% for entry in finished %}
+          <tr class="hover:bg-slate-50 transition {% if loop.index <= 3 %}font-medium{% endif %}">
+            <td class="px-3 py-3 text-center">
+              {% if loop.index == 1 %}<span class="text-2xl">🥇</span>
+              {% elif loop.index == 2 %}<span class="text-2xl">🥈</span>
+              {% elif loop.index == 3 %}<span class="text-2xl">🥉</span>
+              {% else %}<span class="text-slate-500 font-bold text-sm">{{ entry.result.place }}</span>{% endif %}
+            </td>
+            <td class="px-4 py-3 font-mono text-xs text-slate-400">{{ entry.bib_number or '—' }}</td>
+            <td class="px-4 py-3 text-slate-800">{{ entry.display_name }}</td>
+            <td class="px-4 py-3 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+            <td class="px-4 py-3 text-right font-mono text-slate-600 tabular-nums">{{ entry.result.time_display }}</td>
+            <td class="px-4 py-3 text-right font-semibold text-brass tabular-nums">{{ entry.result.points or '—' }}</td>
+          </tr>
+          {% endfor %}
+
+          {% for entry in unfinished %}
+          <tr class="opacity-50">
+            <td class="px-3 py-2.5 text-center">
+              <span class="text-xs font-bold text-red-500 bg-red-50 px-1.5 py-0.5 rounded">{{ entry.result.status_label }}</span>
+            </td>
+            <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{{ entry.bib_number or '—' }}</td>
+            <td class="px-4 py-2.5 text-slate-500">{{ entry.display_name }}</td>
+            <td class="px-4 py-2.5 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+            <td class="px-4 py-2.5 text-right text-slate-300">—</td>
+            <td class="px-4 py-2.5 text-right text-slate-300">—</td>
+          </tr>
+          {% endfor %}
+
+          {% for entry in pending %}
+          <tr class="opacity-30">
+            <td class="px-3 py-2.5 text-center text-slate-300 text-xs">—</td>
+            <td class="px-4 py-2.5 font-mono text-xs text-slate-300">{{ entry.bib_number or '—' }}</td>
+            <td class="px-4 py-2.5 text-slate-400 text-xs italic">{{ entry.display_name }}</td>
+            <td class="px-4 py-2.5 text-slate-300 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+            <td class="px-4 py-2.5 text-right text-slate-200 text-xs">awaiting</td>
+            <td class="px-4 py-2.5 text-right text-slate-200 text-xs">—</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  {# Group points rollup #}
+  {% if group_leaderboard %}
+  <div class="card overflow-hidden">
+    <div class="px-4 py-3 bg-brass/10 border-b border-brass/20">
+      <h2 class="font-bold text-brass-dark text-sm">🏆 Group Points Total</h2>
+    </div>
+    <table class="w-full text-sm">
+      <tbody class="divide-y divide-slate-50">
+        {% for g in group_leaderboard %}
+        <tr class="hover:bg-slate-50 transition {% if loop.index <= 3 %}bg-brass/5{% endif %}">
+          <td class="px-4 py-3 w-10 text-center font-bold text-slate-400 text-sm">{{ loop.index }}</td>
+          <td class="px-4 py-3 font-medium text-slate-800">{{ g.name }}</td>
+          <td class="px-4 py-3 text-right font-bold text-brass text-lg">{{ g.total_points | round(1) }}</td>
+          <td class="px-4 py-3 text-right text-xs text-slate-400">{{ g.entries }} entr{% if g.entries != 1 %}ies{% else %}y{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if not race.classes %}
+  <div class="card p-10 text-center">
+    <div class="text-4xl mb-3">🏆</div>
+    <p class="text-slate-400 text-sm">No classes or entries yet.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+// Mark this page so realtime.js knows to auto-reload on results update
+document.body.dataset.racePage = '{{ race.id }}';
+</script>
+{% endblock %}

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Participants — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  <div class="flex items-center justify-between gap-3 mb-5">
+    <div>
+      <h1 class="text-xl font-bold text-slate-800">Participants</h1>
+      <p class="text-xs text-slate-400 mt-0.5">{{ participants | length }} member{% if participants | length != 1 %}s{% endif %}</p>
+    </div>
+  </div>
+
+  {# Search / filter bar #}
+  <form method="get" class="flex flex-wrap gap-2 mb-5">
+    <input type="text" name="q" value="{{ q }}"
+      placeholder="Search by name…"
+      class="input flex-1 min-w-48 py-2.5 text-sm">
+    <select name="group_id" class="input w-auto py-2.5 text-sm">
+      <option value="">All groups</option>
+      {% for g in groups %}
+      <option value="{{ g.id }}" {% if filter_group_id == g.id | string %}selected{% endif %}>{{ g.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit"
+      class="bg-navy text-white text-sm font-semibold px-4 py-2.5 rounded-xl hover:bg-navy-600 transition">
+      Search
+    </button>
+    {% if q or filter_group_id %}
+    <a href="/participants" class="text-sm text-slate-500 px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition">
+      Clear
+    </a>
+    {% endif %}
+  </form>
+
+  <div class="grid md:grid-cols-3 gap-4">
+
+    {# Participants table #}
+    <div class="md:col-span-2">
+      {% if participants %}
+      <div class="card overflow-hidden">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
+              <th class="text-left px-4 py-3">Name</th>
+              <th class="text-left px-4 py-3 hidden sm:table-cell">Group</th>
+              <th class="text-left px-4 py-3 hidden md:table-cell">Crew</th>
+              <th class="text-left px-4 py-3 hidden lg:table-cell">D.O.B.</th>
+              {% if can_edit %}<th class="px-4 py-3 w-16"></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-50">
+            {% for p in participants %}
+            <tr class="hover:bg-slate-50 transition">
+              <td class="px-4 py-3 font-medium text-slate-800">
+                {{ p.full_name }}
+                <div class="sm:hidden text-xs text-slate-400 mt-0.5">
+                  {{ p.group.name if p.group else '—' }}{% if p.crew %} · {{ p.crew.name }}{% endif %}
+                </div>
+              </td>
+              <td class="px-4 py-3 text-slate-500 hidden sm:table-cell">
+                {% if p.group %}
+                <a href="/groups/{{ p.group.id }}" class="hover:text-navy hover:underline">{{ p.group.name }}</a>
+                {% else %}—{% endif %}
+              </td>
+              <td class="px-4 py-3 text-slate-400 text-xs hidden md:table-cell">
+                {% if p.crew %}
+                <a href="/crews/{{ p.crew.id }}/edit" class="hover:text-navy hover:underline">{{ p.crew.name }}</a>
+                {% else %}—{% endif %}
+              </td>
+              <td class="px-4 py-3 text-slate-400 text-xs hidden lg:table-cell">
+                {{ p.date_of_birth.strftime('%d %b %Y') if p.date_of_birth else '—' }}
+              </td>
+              {% if can_edit %}
+              <td class="px-4 py-3 text-right">
+                <a href="/participants/{{ p.id }}/edit"
+                  class="text-xs text-navy hover:underline font-medium">Edit</a>
+              </td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="card p-10 text-center border-dashed">
+        <div class="text-4xl mb-3">🧑‍✈️</div>
+        <p class="text-slate-400 text-sm">
+          {% if q or filter_group_id %}No participants match your search.{% else %}No participants yet.{% endif %}
+        </p>
+      </div>
+      {% endif %}
+    </div>
+
+    {# Add participant form #}
+    {% if can_edit %}
+    <div class="space-y-3">
+      <div class="card overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-700">➕ Add Participant</div>
+        <form method="post" action="/participants/add" class="p-4 space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Full Name <span class="text-red-500">*</span></label>
+            <input type="text" name="full_name" required class="input text-sm py-2.5" placeholder="Scout name">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Group <span class="text-red-500">*</span></label>
+            <select name="group_id" required id="add-group" class="input text-sm py-2.5"
+              onchange="loadCrews(this.value)">
+              <option value="">— select group —</option>
+              {% for g in groups %}
+              <option value="{{ g.id }}">{{ g.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Crew</label>
+            <select name="crew_id" id="add-crew" class="input text-sm py-2.5">
+              <option value="">— no crew —</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Date of Birth</label>
+            <input type="date" name="date_of_birth" class="input text-sm py-2.5">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Email</label>
+            <input type="email" name="email" class="input text-sm py-2.5" placeholder="optional">
+          </div>
+          <button type="submit"
+            class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
+            Add Participant
+          </button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function loadCrews(groupId) {
+  const sel = document.getElementById('add-crew');
+  sel.innerHTML = '<option value="">— no crew —</option>';
+  if (!groupId) return;
+  const res = await fetch(`/participants/crews-for-group?group_id=${groupId}`);
+  const crews = await res.json();
+  crews.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.name;
+    sel.appendChild(opt);
+  });
+}
+</script>
+{% endblock %}

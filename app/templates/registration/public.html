@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0c1b33">
+  <title>Register — {{ event.name }}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        navy:  { DEFAULT:'#0c1b33', 600:'#0a1729' },
+        brass: { DEFAULT:'#c8982a', dark:'#9a7220' },
+      }}}
+    }
+  </script>
+  <style>
+    body { background: #f0f4f8; }
+    .input { display:block; width:100%; padding:0.75rem 1rem; border:1px solid #cbd5e1; border-radius:0.75rem; font-size:0.875rem; background:#fff; color:#1e293b; transition:border-color .15s, box-shadow .15s; outline:none; }
+    .input:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,0.15); }
+    .input::placeholder { color:#94a3b8; }
+    .card { background:#fff; border-radius:1rem; box-shadow:0 1px 3px rgba(0,0,0,.06); border:1px solid rgba(203,213,225,.6); }
+  </style>
+</head>
+<body class="min-h-screen py-8 px-4">
+
+  {# Header #}
+  <div class="max-w-xl mx-auto mb-6">
+    <div class="flex items-center gap-3">
+      <span class="text-4xl">⚓</span>
+      <div>
+        <div class="font-bold text-navy text-lg leading-tight">Helm</div>
+        <div class="text-xs text-brass uppercase tracking-wider">Sea Scout Events</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-xl mx-auto">
+
+    {# Event info #}
+    <div class="card p-5 mb-5">
+      <h1 class="text-xl font-bold text-slate-800 mb-1">{{ event.name }}</h1>
+      <div class="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+        {% if event.location %}<span>📍 {{ event.location }}</span>{% endif %}
+        <span>📆 {{ event.start_date.strftime('%d %b') }}{% if event.end_date != event.start_date %} – {{ event.end_date.strftime('%d %b %Y') }}{% else %} {{ event.start_date.strftime('%Y') }}{% endif %}</span>
+      </div>
+      {% if event.description %}
+      <p class="text-sm text-slate-500 mt-2">{{ event.description }}</p>
+      {% endif %}
+    </div>
+
+    {% if msg %}
+    <div class="mb-4 px-4 py-3 rounded-xl text-sm bg-red-50 border border-red-200 text-red-700">⚠️ {{ msg }}</div>
+    {% endif %}
+
+    <form method="post" action="/register/{{ code }}" class="space-y-5">
+
+      {# Personal details #}
+      <div class="card p-5">
+        <h2 class="font-semibold text-slate-700 text-sm mb-4">👤 Participant Details</h2>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1.5">Full Name <span class="text-red-500">*</span></label>
+            <input type="text" name="full_name" required
+              value="{{ form.full_name if form else '' }}"
+              class="input" placeholder="First and last name">
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1.5">Group <span class="text-red-500">*</span></label>
+              <select name="group_id" required class="input">
+                <option value="">— select your group —</option>
+                {% for g in groups %}
+                <option value="{{ g.id }}"
+                  {% if form and form.group_id == g.id|string %}selected{% endif %}>
+                  {{ g.name }}{% if g.district %} ({{ g.district }}){% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1.5">Date of Birth</label>
+              <input type="date" name="date_of_birth"
+                value="{{ form.date_of_birth if form else '' }}"
+                class="input">
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1.5">Email</label>
+            <input type="email" name="email"
+              value="{{ form.email if form else '' }}"
+              class="input" placeholder="optional">
+          </div>
+        </div>
+      </div>
+
+      {# Race / class selection #}
+      <div class="card p-5">
+        <h2 class="font-semibold text-slate-700 text-sm mb-1">🚣 Select Races &amp; Classes</h2>
+        <p class="text-xs text-slate-400 mb-4">Tick all the classes you want to enter.</p>
+
+        {% if open_races %}
+        <div class="space-y-4">
+          {% for race in open_races %}
+          <div>
+            <div class="flex items-center gap-2 mb-2">
+              <span class="text-base">{% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}</span>
+              <div>
+                <div class="font-semibold text-slate-800 text-sm">{{ race.name }}</div>
+                {% if race.race_date %}
+                <div class="text-xs text-slate-400">{{ race.race_date.strftime('%d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</div>
+                {% endif %}
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pl-7">
+              {% for rc in race.classes | sort(attribute='sort_order') %}
+              <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-navy/40 has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition select-none">
+                <input type="checkbox" name="class_{{ rc.id }}" value="1"
+                  {% if form and form['class_' ~ rc.id] %}checked{% endif %}
+                  class="w-4 h-4 accent-[#0c1b33] flex-shrink-0">
+                <div>
+                  <div class="text-sm font-medium text-slate-800">{{ rc.name }}</div>
+                  {% if rc.description %}<div class="text-xs text-slate-400">{{ rc.description }}</div>{% endif %}
+                  {% if rc.max_entries %}
+                  <div class="text-xs text-slate-400">Max {{ rc.max_entries }}</div>
+                  {% endif %}
+                </div>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-slate-400 text-sm text-center py-4">No races are open for registration yet.</p>
+        {% endif %}
+      </div>
+
+      <button type="submit"
+        class="w-full bg-navy hover:bg-navy-600 text-white font-bold py-4 rounded-2xl transition active:scale-95 text-base shadow-lg shadow-navy/20">
+        ⚓ Submit Registration
+      </button>
+
+      <p class="text-center text-xs text-slate-400">
+        Your details will be shared with event organisers only.
+      </p>
+    </form>
+  </div>
+</body>
+</html>

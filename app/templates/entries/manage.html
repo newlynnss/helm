@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Entries – {{ race_class.name }} – {{ race.name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
+
+  <div class="flex items-center gap-3 mb-1">
+    <a href="/races/{{ race.id }}" class="text-gray-400 hover:text-gray-600">←</a>
+    <div>
+      <div class="text-xs text-gray-400">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-xl font-bold text-gray-900">{{ race_class.name }} – Entries</h1>
+    </div>
+  </div>
+  <div class="flex gap-2 mb-5 ml-7">
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/results/enter"
+      class="text-xs bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg transition">
+      Enter Results →
+    </a>
+    <a href="/races/{{ race.id }}/results"
+      class="text-xs bg-white border border-gray-200 hover:border-emerald-400 text-gray-600 px-3 py-1.5 rounded-lg transition">
+      View Results
+    </a>
+  </div>
+
+  {# Entry list #}
+  <div class="bg-white rounded-xl shadow-sm border border-gray-100 mb-5 overflow-hidden">
+    <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+      <span class="font-semibold text-sm text-gray-700">
+        Entries ({{ entries | selectattr('status', '!=', 'scratched') | list | length }} active
+        {% if entries | selectattr('status', '==', 'scratched') | list %},
+          {{ entries | selectattr('status', '==', 'scratched') | list | length }} scratched{% endif %})
+      </span>
+      {% if race_class.max_entries %}
+      <span class="text-xs text-gray-400">Limit: {{ race_class.max_entries }}</span>
+      {% endif %}
+    </div>
+
+    {% if entries %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-gray-400 border-b border-gray-50 bg-gray-50">
+            <th class="text-left px-4 py-2">Bib</th>
+            <th class="text-left px-4 py-2">Name</th>
+            <th class="text-left px-4 py-2 hidden md:table-cell">Group</th>
+            <th class="text-left px-4 py-2">Type</th>
+            <th class="text-left px-4 py-2">Status</th>
+            <th class="text-left px-4 py-2">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-50">
+          {% for entry in entries | sort(attribute='bib_number') %}
+          <tr class="{% if entry.status == 'scratched' %}opacity-40 bg-gray-50{% endif %}">
+            <td class="px-4 py-2.5 font-mono font-bold text-gray-700 text-xs">{{ entry.bib_number or '—' }}</td>
+            <td class="px-4 py-2.5 font-medium text-gray-800">{{ entry.display_name }}</td>
+            <td class="px-4 py-2.5 text-gray-500 text-xs hidden md:table-cell">{{ entry.group_name }}</td>
+            <td class="px-4 py-2.5">
+              <span class="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">{{ entry.entry_type }}</span>
+            </td>
+            <td class="px-4 py-2.5">
+              <span class="text-xs px-1.5 py-0.5 rounded
+                {% if entry.status == 'confirmed' %}bg-green-100 text-green-700
+                {% elif entry.status == 'scratched' %}bg-red-100 text-red-500
+                {% else %}bg-yellow-100 text-yellow-700{% endif %}">
+                {{ entry.status }}
+              </span>
+            </td>
+            <td class="px-4 py-2.5">
+              <div class="flex items-center gap-1">
+                {% if entry.status != 'confirmed' %}
+                <form method="post" action="/entries/{{ entry.id }}/status">
+                  <input type="hidden" name="status" value="confirmed">
+                  <button class="text-xs text-green-700 hover:underline">Confirm</button>
+                </form>
+                {% endif %}
+                {% if entry.status != 'scratched' %}
+                <form method="post" action="/entries/{{ entry.id }}/status">
+                  <input type="hidden" name="status" value="scratched">
+                  <button class="text-xs text-amber-600 hover:underline ml-1">Scratch</button>
+                </form>
+                {% endif %}
+                <form method="post" action="/entries/{{ entry.id }}/delete"
+                  onsubmit="return confirm('Remove this entry?')">
+                  <button class="text-xs text-red-500 hover:underline ml-1">Remove</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="px-4 py-10 text-center text-gray-400 text-sm">No entries yet. Add one below.</div>
+    {% endif %}
+  </div>
+
+  {# Add entry form #}
+  <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+    <div class="px-4 py-3 border-b border-gray-100 font-semibold text-sm text-gray-700">➕ Add Entry</div>
+    <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/entries/add"
+      class="p-4 space-y-4" id="add-entry-form">
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">Entry Type</label>
+        <div class="grid grid-cols-3 gap-2">
+          {% for val, label, icon in [('group','Group','👥'),('crew','Crew','⛵'),('individual','Individual','👤')] %}
+          <label class="flex flex-col items-center gap-1 border rounded-xl px-2 py-3 cursor-pointer hover:border-emerald-400 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 transition">
+            <input type="radio" name="entry_type" value="{{ val }}" {% if loop.first %}checked{% endif %}
+              class="sr-only" onchange="updateEntryForm()">
+            <span class="text-2xl">{{ icon }}</span>
+            <span class="text-xs font-medium text-gray-700">{{ label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      {# Group selector #}
+      <div id="field-group" class="entry-field">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Group (Scout Pack)</label>
+        <select name="group_id"
+          class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white">
+          <option value="">Select group…</option>
+          {% for g in groups %}
+          <option value="{{ g.id }}">{{ g.name }}{% if g.district %} – {{ g.district }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {# Crew selector #}
+      <div id="field-crew" class="entry-field hidden">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Crew</label>
+        <select name="crew_id"
+          class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white">
+          <option value="">Select crew…</option>
+          {% for c in crews %}
+          <option value="{{ c.id }}">{{ c.name }} ({{ c.group.name }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      {# Individual selector #}
+      <div id="field-individual" class="entry-field hidden">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Participant</label>
+        <input type="text" id="participant-search" placeholder="Search by name…"
+          class="w-full px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm mb-2">
+        <select name="participant_id" id="participant-select"
+          class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white">
+          <option value="">Select participant…</option>
+          {% for p in participants %}
+          <option value="{{ p.id }}" data-name="{{ p.full_name | lower }}">
+            {{ p.full_name }} ({{ p.crew.name + ', ' if p.crew else '' }}{{ p.group.name }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Bib / Start Number</label>
+        <input type="text" name="bib_number" maxlength="20"
+          class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
+          placeholder="e.g. 42 (optional)">
+      </div>
+
+      <button type="submit"
+        class="w-full bg-emerald-700 hover:bg-emerald-600 text-white font-semibold py-3 rounded-xl transition text-sm">
+        Add Entry
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function updateEntryForm() {
+  const type = document.querySelector('input[name="entry_type"]:checked').value;
+  document.getElementById('field-group').classList.toggle('hidden', type !== 'group');
+  document.getElementById('field-crew').classList.toggle('hidden', type !== 'crew');
+  document.getElementById('field-individual').classList.toggle('hidden', type !== 'individual');
+}
+
+// Participant search filter
+document.getElementById('participant-search').addEventListener('input', function() {
+  const q = this.value.toLowerCase();
+  const opts = document.querySelectorAll('#participant-select option');
+  opts.forEach(opt => {
+    if (!opt.value) return;
+    opt.style.display = opt.dataset.name.includes(q) ? '' : 'none';
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1b33">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Helm">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <title>{% block title %}Helm — Sea Scout Events{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy:  { 50:'#eef2f7', 100:'#d5e0ed', 200:'#abc1db', 300:'#7d9dc5', 400:'#5679ac', DEFAULT:'#0c1b33', 600:'#0a1729', 700:'#080f1f', 800:'#050c18', 900:'#030810' },
+            brass: { light:'#e8be52', DEFAULT:'#c8982a', dark:'#9a7220' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: #f0f4f8; }
+    a, button { touch-action: manipulation; }
+    .nav-active { background: rgba(255,255,255,0.12); border-left: 3px solid #c8982a; }
+    .btn-primary { display:inline-flex; align-items:center; justify-content:center; background:#0c1b33; color:#fff; font-weight:600; padding:0.75rem 1.5rem; border-radius:0.75rem; transition:all .15s; }
+    .btn-primary:hover { background:#0a1729; }
+    .btn-brass { display:inline-flex; align-items:center; justify-content:center; background:#c8982a; color:#fff; font-weight:600; padding:0.75rem 1.5rem; border-radius:0.75rem; transition:all .15s; }
+    .btn-brass:hover { background:#9a7220; }
+    .card { background:#fff; border-radius:1rem; box-shadow:0 1px 3px rgba(0,0,0,.06); border:1px solid rgba(203,213,225,.6); }
+    .input { display:block; width:100%; padding:0.75rem 1rem; border:1px solid #cbd5e1; border-radius:0.75rem; font-size:0.875rem; line-height:1.25rem; background:#fff; color:#1e293b; transition:border-color .15s, box-shadow .15s; outline:none; }
+    .input:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,0.15); }
+    .input::placeholder { color:#94a3b8; }
+    @media (display-mode: standalone) { .pb-safe { padding-bottom: env(safe-area-inset-bottom, 12px); } }
+    .bottom-nav-active { color: #c8982a; }
+    #notification-banner { display: none; }
+    #notification-banner.show { display: flex; }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="min-h-screen">
+
+  {# ── Broadcast notification banner ── #}
+  <div id="notification-banner"
+    class="fixed top-0 inset-x-0 z-[60] items-center gap-3 bg-brass text-white px-4 py-3 shadow-lg">
+    <span class="text-xl">📢</span>
+    <span id="notification-text" class="flex-1 text-sm font-medium"></span>
+    <button onclick="document.getElementById('notification-banner').classList.remove('show')"
+      class="text-white/70 hover:text-white text-xl leading-none">×</button>
+  </div>
+
+  {% if current_user %}
+  {# ── Mobile top bar ── #}
+  <header class="md:hidden fixed top-0 inset-x-0 z-50 bg-navy shadow-lg">
+    <div class="flex items-center justify-between px-4 h-14">
+      <a href="/dashboard" class="flex items-center gap-2">
+        <span class="text-2xl">⚓</span>
+        <span class="font-bold text-white tracking-wide text-base">Helm</span>
+      </a>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 bg-brass/20 border border-brass/40 rounded-full flex items-center justify-center text-brass text-sm font-bold">
+          {{ (current_user.full_name or current_user.username)[0].upper() }}
+        </div>
+        <form method="post" action="/auth/logout">
+          <button class="text-xs text-navy-200 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  {# ── Desktop sidebar ── #}
+  <aside class="hidden md:flex flex-col fixed left-0 top-0 bottom-0 w-56 bg-navy z-40 shadow-2xl">
+    <div class="px-5 py-6 border-b border-white/10">
+      <div class="flex items-center gap-3">
+        <span class="text-4xl">⚓</span>
+        <div>
+          <div class="font-bold text-white text-lg leading-tight">Helm</div>
+          <div class="text-xs text-brass">Sea Scout Events</div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
+      {% set p = request.url.path %}
+      {% if current_user.role == 'volunteer' %}
+        <a href="/my-races" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/my-races' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">🚣</span> My Races
+        </a>
+      {% elif current_user.role == 'group_leader' %}
+        <a href="/my-group" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/my-group' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">🏅</span> My Group
+        </a>
+        <a href="/events" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/events' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">📅</span> Events
+        </a>
+      {% else %}
+        <a href="/dashboard" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if p == '/dashboard' %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">🧭</span> Dashboard
+        </a>
+        <a href="/events" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/events' in p and '/admin' not in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">📅</span> Events
+        </a>
+        <a href="/groups" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/groups' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">⛵</span> Groups
+        </a>
+        <a href="/crews" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/crews' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">⛵</span> Crews
+        </a>
+        <a href="/participants" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/participants' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">🧑‍✈️</span> Participants
+        </a>
+        {% if current_user.role in ['admin', 'organiser'] %}
+        <div class="pt-2 mt-1 border-t border-white/10">
+          <div class="text-xs text-white/30 uppercase px-3 py-1 tracking-wider">Manage</div>
+          <a href="/events/create" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition">
+            <span class="w-6 text-center text-lg">➕</span> New Event
+          </a>
+        </div>
+        {% endif %}
+        {% if current_user.role == 'admin' %}
+        <div class="pt-2 mt-1 border-t border-white/10">
+          <div class="text-xs text-white/30 uppercase px-3 py-1 tracking-wider">Admin</div>
+          <a href="/admin/users" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/admin' in p %}nav-active{% endif %}">
+            <span class="w-6 text-center text-lg">👤</span> Users
+          </a>
+        </div>
+        {% endif %}
+      {% endif %}
+    </nav>
+
+    <div class="p-4 border-t border-white/10">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-9 h-9 bg-brass/20 border border-brass/40 rounded-full flex items-center justify-center text-brass font-bold text-sm">
+          {{ (current_user.full_name or current_user.username)[0].upper() }}
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium text-white truncate">{{ current_user.full_name or current_user.username }}</div>
+          <div class="text-xs text-brass capitalize">{{ current_user.role.replace('_', ' ') }}</div>
+        </div>
+      </div>
+      <form method="post" action="/auth/logout">
+        <button class="w-full text-sm text-white/70 hover:text-white hover:bg-white/10 px-3 py-2 rounded-xl transition text-left">
+          🚪 Sign out
+        </button>
+      </form>
+    </div>
+  </aside>
+  {% endif %}
+
+  {# ── Main content ── #}
+  <main class="{% if current_user %}pt-14 pb-24 md:pt-0 md:pb-6 md:ml-56{% endif %} min-h-screen">
+    {% if msg %}
+    <div id="flash-msg" class="mx-4 mt-4 px-4 py-3 rounded-xl border flex items-start gap-3
+      {% if msg_type == 'error' %}bg-red-50 border-red-200 text-red-800
+      {% elif msg_type == 'success' %}bg-emerald-50 border-emerald-200 text-emerald-800
+      {% else %}bg-blue-50 border-blue-200 text-blue-800{% endif %}">
+      <span class="text-lg leading-none flex-shrink-0">{% if msg_type == 'error' %}⚠️{% elif msg_type == 'success' %}✅{% else %}ℹ️{% endif %}</span>
+      <span class="flex-1 text-sm">{{ msg }}</span>
+      <button onclick="this.parentElement.remove()" class="text-lg leading-none opacity-50 hover:opacity-100">×</button>
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+
+  {# ── Mobile bottom nav ── #}
+  {% if current_user %}
+  {# More menu overlay #}
+  <div id="more-menu" class="md:hidden hidden fixed inset-0 z-40" onclick="toggleMore()">
+    <div class="absolute bottom-16 inset-x-0 bg-white border-t border-slate-200 shadow-2xl rounded-t-2xl p-4 pb-safe" onclick="event.stopPropagation()">
+      <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4"></div>
+      {% set p = request.url.path %}
+      <div class="grid grid-cols-4 gap-2">
+        <a href="/groups" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/groups' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">⛵</span><span class="text-xs font-medium">Groups</span>
+        </a>
+        <a href="/crews" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/crews' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">🛶</span><span class="text-xs font-medium">Crews</span>
+        </a>
+        <a href="/participants" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/participants' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">🧑‍✈️</span><span class="text-xs font-medium">Members</span>
+        </a>
+        {% if current_user.role == 'admin' %}
+        <a href="/admin/users" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/admin' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">⚙️</span><span class="text-xs font-medium">Admin</span>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white border-t border-slate-200 shadow-lg pb-safe">
+    <div class="flex">
+      {% set p = request.url.path %}
+      {% if current_user.role == 'volunteer' %}
+        <a href="/my-races" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/my-races' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">🚣</span><span>Races</span>
+        </a>
+        <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">📅</span><span>Events</span>
+        </a>
+      {% elif current_user.role == 'group_leader' %}
+        <a href="/my-group" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/my-group' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">🏅</span><span>My Group</span>
+        </a>
+        <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">📅</span><span>Events</span>
+        </a>
+      {% else %}
+        <a href="/dashboard" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if p == '/dashboard' %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">🧭</span><span>Home</span>
+        </a>
+        <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p and '/admin' not in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">📅</span><span>Events</span>
+        </a>
+        <a href="/groups" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/groups' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">⛵</span><span>Groups</span>
+        </a>
+        <button onclick="toggleMore()" id="more-btn"
+          class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/crews' in p or '/participants' in p or '/admin' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">⋯</span><span>More</span>
+        </button>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
+
+  <script src="/static/app.js"></script>
+  <script src="/static/realtime.js"></script>
+  <script>
+    function toggleMore() {
+      const menu = document.getElementById('more-menu');
+      if (!menu) return;
+      menu.classList.toggle('hidden');
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ crew.name }} — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-lg mx-auto">
+
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/crews" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+    <div>
+      <h1 class="text-xl font-bold text-slate-800">Edit Crew</h1>
+      <p class="text-xs text-slate-400 mt-0.5">{{ crew.name }}</p>
+    </div>
+  </div>
+
+  <div class="card p-5 mb-4">
+    <form method="post" action="/crews/{{ crew.id }}/edit" class="space-y-4">
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">Crew Name <span class="text-red-500">*</span></label>
+        <input type="text" name="name" required value="{{ crew.name }}" class="input">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">Group <span class="text-red-500">*</span></label>
+        <select name="group_id" required class="input">
+          <option value="">— select group —</option>
+          {% for g in groups %}
+          <option value="{{ g.id }}" {% if g.id == crew.group_id %}selected{% endif %}>{{ g.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">Description</label>
+        <input type="text" name="description" value="{{ crew.description or '' }}" class="input" placeholder="optional">
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button type="submit"
+          class="flex-1 bg-navy text-white font-semibold py-3 rounded-xl hover:bg-navy-600 transition text-sm">
+          Save Changes
+        </button>
+        <a href="/crews"
+          class="px-5 py-3 border border-slate-200 rounded-xl text-sm text-slate-500 hover:bg-slate-50 transition text-center">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+
+  {# Members list #}
+  {% if crew.participants %}
+  <div class="card overflow-hidden mb-4">
+    <div class="px-4 py-3 border-b border-slate-100 font-semibold text-sm text-slate-700">
+      Members ({{ crew.participants | length }})
+    </div>
+    <ul class="divide-y divide-slate-50">
+      {% for p in crew.participants | sort(attribute='full_name') %}
+      <li class="flex items-center justify-between px-4 py-3">
+        <span class="text-sm text-slate-700">{{ p.full_name }}</span>
+        <a href="/participants/{{ p.id }}/edit" class="text-xs text-navy hover:underline">Edit</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="card p-4 border-red-100">
+    <div class="text-xs font-semibold text-red-600 mb-2">Danger Zone</div>
+    <form method="post" action="/crews/{{ crew.id }}/delete"
+      onsubmit="return confirm('Delete crew {{ crew.name }}? Members will remain but lose their crew assignment.')">
+      <button type="submit"
+        class="text-sm text-red-600 hover:text-red-800 font-medium border border-red-200 px-4 py-2 rounded-xl hover:bg-red-50 transition">
+        🗑️ Delete Crew
+      </button>
+    </form>
+  </div>
+
+</div>
+{% endblock %}
