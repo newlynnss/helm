@@ -172,8 +172,14 @@
         {% if event.registration_code %}
         <div class="p-4 space-y-3">
           <div>
+            <div class="text-xs text-slate-400 mb-1">Public event page</div>
+            <div class="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-navy font-semibold tracking-wider select-all break-all">
+              {{ request.url.scheme }}://{{ request.url.netloc }}/event/{{ event.registration_code }}
+            </div>
+          </div>
+          <div>
             <div class="text-xs text-slate-400 mb-1">Registration link</div>
-            <div class="font-mono text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-navy font-semibold tracking-wider select-all">
+            <div class="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-navy font-semibold tracking-wider select-all break-all">
               {{ request.url.scheme }}://{{ request.url.netloc }}/register/{{ event.registration_code }}
             </div>
           </div>
@@ -215,14 +221,24 @@
         <form method="post" action="/events/{{ event.id }}/broadcast" class="p-4 space-y-3">
           <textarea name="message" required rows="2" maxlength="280"
             class="input resize-none text-sm"
-            placeholder="Send a message to everyone connected to this event…"></textarea>
+            placeholder="Message…"></textarea>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Send to</label>
+            <select name="target_role" class="input text-sm py-2 bg-white">
+              <option value="">Everyone</option>
+              <option value="volunteer">Volunteers only</option>
+              <option value="staff">Staff only</option>
+              <option value="group_leader">Group leaders only</option>
+              <option value="organiser">Organisers only</option>
+            </select>
+          </div>
           <button type="submit"
             class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
-            📢 Send to All
+            📢 Send
           </button>
         </form>
         <div class="px-4 pb-3 text-xs text-slate-400">
-          Appears instantly as a banner for all connected users.
+          Appears instantly as a banner for targeted connected users.
         </div>
       </div>
       {% endif %}

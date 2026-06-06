@@ -12,7 +12,7 @@ from .auth import hash_password, get_current_user
 from .templates import templates
 from .dependencies import get_flash
 from .sse import register_loop, subscribe as sse_subscribe
-from .routers import auth, events, races, entries, results, groups, admin, volunteer, group_leader, participants, crews, registration
+from .routers import auth, events, races, entries, results, groups, admin, volunteer, group_leader, participants, crews, registration, public_event
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -35,6 +35,7 @@ app.include_router(group_leader.router)
 app.include_router(participants.router)
 app.include_router(crews.router)
 app.include_router(registration.router)
+app.include_router(public_event.router)
 
 
 @app.on_event("startup")
@@ -68,10 +69,71 @@ def _migrate_db():
                 conn.execute(text("ALTER TABLE events ADD COLUMN registration_code VARCHAR(20)"))
                 logger.info("Migrated: added events.registration_code")
 
+        if "races" in tables:
+            cols = {c["name"] for c in inspector.get_columns("races")}
+            if "started_at" not in cols:
+                conn.execute(text("ALTER TABLE races ADD COLUMN started_at DATETIME"))
+                logger.info("Migrated: added races.started_at")
+            if "session_label" not in cols:
+                conn.execute(text("ALTER TABLE races ADD COLUMN session_label VARCHAR(50)"))
+                logger.info("Migrated: added races.session_label")
+
+        if "race_classes" in tables:
+            cols = {c["name"] for c in inspector.get_columns("race_classes")}
+            if "class_date" not in cols:
+                conn.execute(text("ALTER TABLE race_classes ADD COLUMN class_date DATE"))
+                logger.info("Migrated: added race_classes.class_date")
+            if "class_time" not in cols:
+                conn.execute(text("ALTER TABLE race_classes ADD COLUMN class_time VARCHAR(10)"))
+                logger.info("Migrated: added race_classes.class_time")
+            if "session_label" not in cols:
+                conn.execute(text("ALTER TABLE race_classes ADD COLUMN session_label VARCHAR(50)"))
+                logger.info("Migrated: added race_classes.session_label")
+
+        if "entries" in tables:
+            cols = {c["name"] for c in inspector.get_columns("entries")}
+            if "heat_id" not in cols:
+                conn.execute(text("ALTER TABLE entries ADD COLUMN heat_id INTEGER REFERENCES heats(id)"))
+                logger.info("Migrated: added entries.heat_id")
+
+        if "broadcast_messages" in tables:
+            cols = {c["name"] for c in inspector.get_columns("broadcast_messages")}
+            if "target_role" not in cols:
+                conn.execute(text("ALTER TABLE broadcast_messages ADD COLUMN target_role VARCHAR(20)"))
+                logger.info("Migrated: added broadcast_messages.target_role")
+
         conn.commit()
 
-    # Create new tables
+    # Create new tables (crew_memberships, heats, race_assignments, etc.)
     Base.metadata.create_all(bind=engine)
+
+    # Migrate existing participant.crew_id → crew_memberships (run once, idempotent)
+    _migrate_crew_memberships()
+
+
+def _migrate_crew_memberships():
+    """One-time migration: copy participant.crew_id → crew_memberships junction table."""
+    db = SessionLocal()
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            tables = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
+            if "crew_memberships" not in tables:
+                return
+            # Only migrate if crew_memberships is empty (first run)
+            count = conn.execute(text("SELECT COUNT(*) FROM crew_memberships")).scalar()
+            if count > 0:
+                return
+            rows = conn.execute(text("SELECT id, crew_id FROM participants WHERE crew_id IS NOT NULL")).fetchall()
+            for pid, cid in rows:
+                conn.execute(text(
+                    "INSERT OR IGNORE INTO crew_memberships (crew_id, participant_id, is_skipper) VALUES (:cid, :pid, 0)"
+                ), {"cid": cid, "pid": pid})
+            conn.commit()
+            if rows:
+                logger.info(f"Migrated {len(rows)} crew_id values to crew_memberships")
+    finally:
+        db.close()
 
 
 def _ensure_admin():
@@ -179,6 +241,21 @@ async def sse_updates(request: Request):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.get("/help", response_class=HTMLResponse)
+def help_page(request: Request):
+    db = SessionLocal()
+    try:
+        user = get_current_user(request, db)
+        if not user:
+            return RedirectResponse("/auth/login", status_code=302)
+        return templates.TemplateResponse(
+            "help.html",
+            {"request": request, "current_user": user, **get_flash(request)},
+        )
+    finally:
+        db.close()
 
 
 @app.get("/health")

@@ -6,14 +6,27 @@ from datetime import date
 from ..database import get_db
 from ..auth import get_current_user
 from ..models import Group, Crew, Participant
-from ..dependencies import get_flash, flash_url
+from ..dependencies import get_flash, flash_url, get_user_event_ids, get_event_group_ids
 from ..templates import templates
 
 router = APIRouter(prefix="/participants", tags=["participants"])
 
 
 def _can_edit(user):
-    return user and user.role in ("admin", "organiser", "staff")
+    return user and user.role in ("admin", "organiser", "staff", "group_leader")
+
+
+def _accessible_group_ids(user, db) -> set[int] | None:
+    """None = unrestricted (admin/organiser). Set = only those group IDs."""
+    if user.role in ("admin", "organiser"):
+        return None  # organiser manages participants across their events
+    if user.role == "group_leader":
+        return {user.group_id} if user.group_id else set()
+    # staff / volunteer — only groups with entries in their events
+    event_ids = get_user_event_ids(user, db)
+    if event_ids is None:
+        return None
+    return get_event_group_ids(event_ids, db)
 
 
 @router.get("", response_class=HTMLResponse)
@@ -27,20 +40,32 @@ def list_participants(
     if not user:
         return RedirectResponse("/auth/login", status_code=302)
 
+    accessible = _accessible_group_ids(user, db)
+
     query = db.query(Participant).options(
         joinedload(Participant.group),
         joinedload(Participant.crew),
     )
+    # Scope to accessible groups
+    if accessible is not None:
+        query = query.filter(Participant.group_id.in_(accessible))
     if q:
         query = query.filter(Participant.full_name.ilike(f"%{q}%"))
     if group_id:
         try:
-            query = query.filter(Participant.group_id == int(group_id))
+            gid = int(group_id)
+            # Only allow filtering to a group the user can see
+            if accessible is None or gid in accessible:
+                query = query.filter(Participant.group_id == gid)
         except ValueError:
             pass
 
     participants = query.order_by(Participant.full_name).all()
-    groups = db.query(Group).order_by(Group.name).all()
+    # Groups list also scoped
+    groups_query = db.query(Group).order_by(Group.name)
+    if accessible is not None:
+        groups_query = groups_query.filter(Group.id.in_(accessible))
+    groups = groups_query.all()
     all_crews = db.query(Crew).order_by(Crew.name).all()
 
     return templates.TemplateResponse(
@@ -102,7 +127,13 @@ def edit_participant_page(participant_id: int, request: Request, db: Session = D
     ).filter(Participant.id == participant_id).first()
     if not p:
         raise HTTPException(404)
-    groups = db.query(Group).order_by(Group.name).all()
+    accessible = _accessible_group_ids(user, db)
+    if accessible is not None and p.group_id not in accessible:
+        raise HTTPException(403)
+    groups_q = db.query(Group).order_by(Group.name)
+    if accessible is not None:
+        groups_q = groups_q.filter(Group.id.in_(accessible))
+    groups = groups_q.all()
     crews = db.query(Crew).filter(Crew.group_id == p.group_id).order_by(Crew.name).all()
     return templates.TemplateResponse(
         "participants/edit.html",
@@ -134,6 +165,9 @@ def edit_participant(
     p = db.query(Participant).filter(Participant.id == participant_id).first()
     if not p:
         raise HTTPException(404)
+    accessible = _accessible_group_ids(user, db)
+    if accessible is not None and p.group_id not in accessible:
+        raise HTTPException(403)
     p.full_name = full_name
     p.email = email
     p.date_of_birth = date.fromisoformat(date_of_birth) if date_of_birth else None
@@ -150,6 +184,9 @@ def delete_participant(participant_id: int, request: Request, db: Session = Depe
         return RedirectResponse("/participants", status_code=302)
     p = db.query(Participant).filter(Participant.id == participant_id).first()
     if p:
+        accessible = _accessible_group_ids(user, db)
+        if accessible is not None and p.group_id not in accessible:
+            raise HTTPException(403)
         name = p.full_name
         db.delete(p)
         db.commit()

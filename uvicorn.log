@@ -29,3 +29,4 @@ INFO:     47.72.109.14:0 - "GET /auth/login HTTP/1.1" 200 OK
 INFO:     47.72.109.14:0 - "GET /static/manifest.json HTTP/1.1" 200 OK
 INFO:     47.72.109.14:0 - "GET /auth/login HTTP/1.1" 200 OK
 INFO:     47.72.109.14:0 - "GET /static/manifest.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:37083 - "GET /sse/updates HTTP/1.1" 200 OK

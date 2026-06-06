@@ -42,7 +42,7 @@
   </style>
   {% block head %}{% endblock %}
 </head>
-<body class="min-h-screen">
+<body class="min-h-screen" data-user-role="{{ current_user.role if current_user else '' }}" data-user-id="{{ current_user.id if current_user else '' }}">
 
   {# ── Broadcast notification banner ── #}
   <div id="notification-banner"
@@ -108,7 +108,7 @@
           <span class="w-6 text-center text-lg">⛵</span> Groups
         </a>
         <a href="/crews" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/crews' in p %}nav-active{% endif %}">
-          <span class="w-6 text-center text-lg">⛵</span> Crews
+          <span class="w-6 text-center text-lg">🛶</span> Crews
         </a>
         <a href="/participants" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/participants' in p %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">🧑‍✈️</span> Participants
@@ -130,6 +130,11 @@
         </div>
         {% endif %}
       {% endif %}
+      <div class="pt-2 mt-1 border-t border-white/10">
+        <a href="/help" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/help' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">❓</span> Help
+        </a>
+      </div>
     </nav>
 
     <div class="p-4 border-t border-white/10">
@@ -188,6 +193,9 @@
           <span class="text-2xl">⚙️</span><span class="text-xs font-medium">Admin</span>
         </a>
         {% endif %}
+        <a href="/help" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/help' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">❓</span><span class="text-xs font-medium">Help</span>
+        </a>
       </div>
     </div>
   </div>
@@ -227,6 +235,23 @@
     </div>
   </nav>
   {% endif %}
+
+  {# ── PWA install snackbar ── #}
+  <div id="pwa-install-bar"
+    class="hidden fixed bottom-20 md:bottom-6 inset-x-4 md:inset-x-auto md:right-6 md:left-auto md:w-80 z-[70]
+           bg-navy text-white rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 border border-white/10">
+    <span class="text-2xl flex-shrink-0">⚓</span>
+    <div class="flex-1 min-w-0">
+      <div class="font-semibold text-sm">Install Helm</div>
+      <div class="text-xs text-white/60">Add to home screen for quick access</div>
+    </div>
+    <button id="pwa-install-btn"
+      class="flex-shrink-0 bg-brass hover:bg-brass-dark text-white text-xs font-bold px-3 py-1.5 rounded-xl transition">
+      Install
+    </button>
+    <button id="pwa-dismiss-btn"
+      class="flex-shrink-0 text-white/40 hover:text-white text-xl leading-none ml-1">×</button>
+  </div>
 
   <script src="/static/app.js"></script>
   <script src="/static/realtime.js"></script>

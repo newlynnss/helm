@@ -3,11 +3,23 @@
 {% block content %}
 <div class="p-4 md:p-6 max-w-4xl mx-auto">
 
-  <div class="flex items-center gap-3 mb-5">
-    <a href="/events/{{ event.id }}" class="text-gray-400 hover:text-gray-600">←</a>
-    <div>
-      <h1 class="text-xl font-bold text-gray-900">Overall Results</h1>
-      <p class="text-sm text-gray-500">{{ event.name }}</p>
+  <div class="flex items-start justify-between gap-3 mb-5">
+    <div class="flex items-center gap-3">
+      <a href="/events/{{ event.id }}" class="text-gray-400 hover:text-gray-600">←</a>
+      <div>
+        <h1 class="text-xl font-bold text-gray-900">Overall Results</h1>
+        <p class="text-sm text-gray-500">{{ event.name }}</p>
+      </div>
+    </div>
+    <div class="flex gap-2 flex-shrink-0">
+      <a href="/events/{{ event.id }}/results/export/csv"
+        class="text-xs border border-slate-200 text-slate-600 px-3 py-2 rounded-xl hover:bg-slate-50 transition font-medium">
+        📥 CSV
+      </a>
+      <a href="/events/{{ event.id }}/results/export/pdf"
+        class="text-xs border border-slate-200 text-slate-600 px-3 py-2 rounded-xl hover:bg-slate-50 transition font-medium">
+        📄 PDF
+      </a>
     </div>
   </div>
 
@@ -47,6 +59,42 @@
   <div class="bg-white rounded-xl border border-dashed border-gray-200 p-10 text-center mb-6">
     <div class="text-3xl mb-2">🏆</div>
     <p class="text-gray-400 text-sm">No results recorded yet.</p>
+  </div>
+  {% endif %}
+
+  {# Crew leaderboard #}
+  {% if crew_leaderboard %}
+  <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-6">
+    <div class="px-4 py-3 border-b border-gray-100 bg-navy/5">
+      <h2 class="font-semibold text-navy text-sm">⛵ Crew Standings – All Races</h2>
+    </div>
+    <table class="w-full">
+      <thead>
+        <tr class="text-xs text-gray-400 border-b border-gray-50 bg-gray-50">
+          <th class="text-center px-4 py-2 w-12">Pos</th>
+          <th class="text-left px-4 py-2">Crew</th>
+          <th class="text-left px-4 py-2 hidden sm:table-cell">Group</th>
+          <th class="text-right px-4 py-2">Total Points</th>
+          <th class="text-right px-4 py-2 hidden sm:table-cell">Races</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-50">
+        {% for c in crew_leaderboard %}
+        <tr class="{% if loop.index <= 3 %}bg-navy/5 font-medium{% endif %}">
+          <td class="px-4 py-3 text-center">
+            {% if loop.index == 1 %}<span class="text-2xl">🥇</span>
+            {% elif loop.index == 2 %}<span class="text-2xl">🥈</span>
+            {% elif loop.index == 3 %}<span class="text-2xl">🥉</span>
+            {% else %}<span class="text-gray-500 font-semibold text-sm">{{ loop.index }}</span>{% endif %}
+          </td>
+          <td class="px-4 py-3 text-gray-800">{{ c.name }}</td>
+          <td class="px-4 py-3 text-gray-400 text-xs hidden sm:table-cell">{{ c.group }}</td>
+          <td class="px-4 py-3 text-right font-bold text-navy text-lg">{{ c.points | round(1) }}</td>
+          <td class="px-4 py-3 text-right text-xs text-gray-400 hidden sm:table-cell">{{ c.races }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
   {% endif %}
 

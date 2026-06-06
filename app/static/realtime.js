@@ -31,6 +31,11 @@
       handleBroadcast(data);
     });
 
+    evtSource.addEventListener('assignment_notification', function (e) {
+      const data = JSON.parse(e.data);
+      handleAssignmentNotification(data);
+    });
+
     evtSource.onerror = function () {
       evtSource.close();
       // Reconnect with backoff (cap at 30s)
@@ -63,6 +68,12 @@
   // ── Broadcast messages ────────────────────────────────────────────────
 
   function handleBroadcast(data) {
+    // Respect targeted broadcasts — skip if not meant for this role
+    if (data.target_role) {
+      const myRole = document.body.dataset.userRole || '';
+      if (myRole && myRole !== data.target_role) return;
+    }
+
     // Show the prominent banner
     const banner = document.getElementById('notification-banner');
     const text = document.getElementById('notification-text');
@@ -133,6 +144,54 @@
       osc.start(ctx.currentTime);
       osc.stop(ctx.currentTime + 0.4);
     } catch (e) { /* ignore — audio not available */ }
+  }
+
+  // ── Assignment notifications ──────────────────────────────────────────
+
+  function handleAssignmentNotification(data) {
+    // Only show to the targeted user
+    const myId = document.body.dataset.userId || '';
+    if (!myId || String(data.target_user_id) !== myId) return;
+
+    const icons = { assigned: '📋', removed: '🚫', updated: '✏️' };
+    const icon = icons[data.type] || '📋';
+    const msg = icon + ' ' + data.message;
+
+    // Show a persistent toast (longer duration than live-results toast)
+    showAssignmentToast(msg, data.type === 'removed' ? '#dc2626' : '#0c1b33');
+
+    // Browser notification
+    showBrowserNotification(icon + ' ' + data.event_name, data.message);
+    playPing();
+
+    // If the user is on My Races and their races just changed, reload after a moment
+    if (data.type !== 'updated' && window.location.pathname === '/my-races') {
+      setTimeout(function() { location.reload(); }, 2000);
+    }
+  }
+
+  function showAssignmentToast(msg, bgColor) {
+    const existing = document.getElementById('assignment-toast');
+    if (existing) existing.remove();
+
+    const toast = document.createElement('div');
+    toast.id = 'assignment-toast';
+    toast.style.cssText = [
+      'position:fixed', 'top:70px', 'left:50%', 'transform:translateX(-50%)',
+      'z-index:9999', 'background:' + (bgColor || '#0c1b33'), 'color:white',
+      'padding:12px 20px', 'border-radius:1rem', 'font-size:14px',
+      'font-weight:500', 'box-shadow:0 4px 24px rgba(0,0,0,0.3)',
+      'max-width:90vw', 'text-align:center',
+      'transition:opacity 0.4s', 'cursor:pointer'
+    ].join(';');
+    toast.textContent = msg;
+    toast.onclick = function() { toast.remove(); };
+    document.body.appendChild(toast);
+
+    setTimeout(function () {
+      toast.style.opacity = '0';
+      setTimeout(function () { toast.remove(); }, 400);
+    }, 8000);
   }
 
   // ── Race start countdown alerts ───────────────────────────────────────

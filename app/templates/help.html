@@ -1,0 +1,394 @@
+{% extends "base.html" %}
+{% block title %}Help & User Guide — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto">
+
+  {# Header #}
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-slate-800">Help &amp; User Guide</h1>
+    <p class="text-slate-400 text-sm mt-0.5">
+      How to use Helm — Sea Scout Event Manager
+      <span class="ml-2 text-xs bg-navy/10 text-navy font-semibold px-2 py-0.5 rounded-full capitalize">
+        {{ current_user.role.replace('_', ' ') }}
+      </span>
+    </p>
+  </div>
+
+  {# Quick-start card — role-specific #}
+  <div class="bg-navy text-white rounded-2xl p-5 mb-6">
+    <div class="text-xs text-white/50 uppercase tracking-widest mb-1">Quick start for your role</div>
+    {% if current_user.role == 'volunteer' %}
+    <h2 class="font-bold text-lg mb-3">You're a Volunteer</h2>
+    <ol class="space-y-2 text-sm text-white/80 list-decimal list-inside">
+      <li>Go to <strong class="text-white">My Races</strong> to see all races you're assigned to</li>
+      <li>Tap a class button when a race starts — the tap-to-finish screen opens</li>
+      <li>Tap each participant's name <strong class="text-white">as they cross the finish line</strong></li>
+      <li>Mark anyone who didn't finish as <span class="font-mono bg-white/10 px-1 rounded">DNF</span> or didn't start as <span class="font-mono bg-white/10 px-1 rounded">DNS</span></li>
+      <li>Tap <strong class="text-white">Save Results</strong> — results go live instantly</li>
+    </ol>
+    {% elif current_user.role == 'group_leader' %}
+    <h2 class="font-bold text-lg mb-3">You're a Group Leader</h2>
+    <ol class="space-y-2 text-sm text-white/80 list-decimal list-inside">
+      <li>Go to <strong class="text-white">My Group</strong> to manage your participants and crews</li>
+      <li>Use <strong class="text-white">Events</strong> to see upcoming regattas and register entries</li>
+      <li>Add participants and assign them to crews before registering</li>
+      <li>Use the public registration link from your organiser to self-register your group</li>
+    </ol>
+    {% elif current_user.role in ['admin', 'organiser'] %}
+    <h2 class="font-bold text-lg mb-3">You're an {{ 'Admin' if current_user.role == 'admin' else 'Organiser' }}</h2>
+    <ol class="space-y-2 text-sm text-white/80 list-decimal list-inside">
+      <li>Create an <strong class="text-white">Event</strong> and set its dates and location</li>
+      <li>Add <strong class="text-white">Races</strong> to the event — set classes for each race</li>
+      <li>Assign <strong class="text-white">Staff &amp; Volunteers</strong> from the Staff page</li>
+      <li>Enable <strong class="text-white">Public Registration</strong> and share the HELM-XXXX code</li>
+      <li>On race day, <strong class="text-white">Start</strong> each race and watch results come in live</li>
+    </ol>
+    {% else %}
+    <h2 class="font-bold text-lg mb-3">You're a Staff Member</h2>
+    <ol class="space-y-2 text-sm text-white/80 list-decimal list-inside">
+      <li>Go to <strong class="text-white">Events</strong> to see your assigned events</li>
+      <li>Open an event to view and manage its races and classes</li>
+      <li>Use <strong class="text-white">Enter / Manage</strong> on a class to add entries and record results</li>
+      <li>Use <strong class="text-white">Tap to Finish</strong> for live finish-order capture on race day</li>
+    </ol>
+    {% endif %}
+  </div>
+
+  {# Section tabs #}
+  <div class="flex flex-wrap gap-2 mb-5" id="section-tabs">
+    {% set tabs = [] %}
+    {% if current_user.role in ['admin', 'organiser', 'staff'] %}
+      {% set tabs = ['Events', 'Races', 'Entries', 'Results', 'Groups', 'Staff', 'Broadcasts'] %}
+    {% elif current_user.role == 'volunteer' %}
+      {% set tabs = ['My Races', 'Tap to Finish', 'Broadcasts'] %}
+    {% elif current_user.role == 'group_leader' %}
+      {% set tabs = ['My Group', 'Groups & Crews', 'Registration', 'Events'] %}
+    {% endif %}
+    {% for t in tabs %}
+    <button onclick="showSection('{{ t | lower | replace(' ', '-') | replace('&', '') }}')"
+      id="tab-{{ t | lower | replace(' ', '-') | replace('&', '') }}"
+      class="section-tab text-xs font-semibold px-4 py-2 rounded-xl border transition">
+      {{ t }}
+    </button>
+    {% endfor %}
+    <button onclick="showSection('pwa')"
+      id="tab-pwa"
+      class="section-tab text-xs font-semibold px-4 py-2 rounded-xl border transition">
+      App Install
+    </button>
+  </div>
+
+  {# ── Section content ─────────────────────────────────────────────────────── #}
+
+  {# EVENTS #}
+  <div class="section hidden" id="section-events">
+    <div class="space-y-4">
+      {% call accordion('What is an event?') %}
+        An event is a regatta or competition day (or multi-day). It holds all the races, entries, staff assignments and results together. Events have a status: <strong>draft → published → active → completed</strong>.
+      {% endcall %}
+      {% call accordion('Creating an event') %}
+        Go to <strong>Events → New Event</strong> and fill in the name, dates, location and description. The event starts as a <em>draft</em> — only admins and the organiser can see it until published.
+      {% endcall %}
+      {% call accordion('Enabling public registration') %}
+        On the event detail page, find the <strong>Public Registration</strong> sidebar card and click <strong>Enable Registration</strong>. A <strong>HELM-XXXX</strong> code is generated. Share this code (or the link) with group leaders so their participants can self-register online — no login required.
+      {% endcall %}
+      {% call accordion('The public event page') %}
+        Every event with a registration code also has a <strong>public live schedule page</strong> at <code>/event/HELM-XXXX</code>. Anyone with the link can see the race schedule, statuses, and top results as they're recorded — great to share with spectators and parents. It updates automatically via live push.
+      {% endcall %}
+      {% call accordion('Editing or deleting an event') %}
+        Click <strong>Edit Event</strong> from the event detail page. Only the organiser (or an admin) can edit or delete events they own.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# RACES #}
+  <div class="section hidden" id="section-races">
+    <div class="space-y-4">
+      {% call accordion('Adding a race') %}
+        From an event detail page, click <strong>Add Race</strong>. Set the name, date, time, and whether it's a <em>Race</em> (timed, placed) or an <em>Activity</em> (scored differently). Races can be reordered by their sort order.
+      {% endcall %}
+      {% call accordion('Race classes') %}
+        Each race has one or more <strong>classes</strong> — e.g. Junior, Intermediate, Senior, Open. Classes group entries so results are kept separate. Add classes from the race detail page after creating the race.
+      {% endcall %}
+      {% call accordion('Race statuses') %}
+        <ul class="mt-1 space-y-1 text-sm">
+          <li><span class="inline-block w-2 h-2 rounded-full bg-amber-400 mr-1"></span><strong>Scheduled</strong> — upcoming, entries can still be added</li>
+          <li><span class="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1"></span><strong>Active</strong> — race has started; live timing is running</li>
+          <li><span class="inline-block w-2 h-2 rounded-full bg-slate-400 mr-1"></span><strong>Completed</strong> — race finished; results are locked</li>
+          <li><span class="inline-block w-2 h-2 rounded-full bg-red-400 mr-1"></span><strong>Cancelled</strong> — race abandoned</li>
+        </ul>
+      {% endcall %}
+      {% call accordion('Starting a race') %}
+        On the race detail page, click <strong>🚦 Start Race</strong>. This records the exact start time and sets status to <em>Active</em>. Volunteers on the tap-to-finish screen will see a live running timer counting up from that moment. You can also start a race directly from the tap-to-finish screen.
+      {% endcall %}
+      {% call accordion('Assigning volunteers to a race') %}
+        On the race detail page, use the <strong>Race Volunteers</strong> panel to pin specific volunteers to this race. Pinned volunteers will see <em>only</em> their assigned races on the My Races page (their personal runsheet). If no races are pinned for a volunteer, they see all races for their events.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# ENTRIES #}
+  <div class="section hidden" id="section-entries">
+    <div class="space-y-4">
+      {% call accordion('Entry types') %}
+        <ul class="mt-1 space-y-1 text-sm">
+          <li><strong>Individual</strong> — a single named participant</li>
+          <li><strong>Crew</strong> — a named crew (group of participants racing together)</li>
+          <li><strong>Group</strong> — an entire scout group enters as one unit (e.g. navigation activities)</li>
+        </ul>
+      {% endcall %}
+      {% call accordion('Adding entries') %}
+        From a race detail page, click <strong>Enter / Manage</strong> on a class. The manage page has tabs for adding <em>Individual</em>, <em>Crew</em>, or existing entries. You can also add participants not yet in the system via the <em>New</em> tab.
+      {% endcall %}
+      {% call accordion('Boat numbers (bibs)') %}
+        Each entry has a <strong>Boat #</strong> (bib number). Set it when adding the entry, or edit it inline on the manage class page. Bib numbers must be unique within a race class.
+      {% endcall %}
+      {% call accordion('Scratching an entry') %}
+        On the manage class page, change the entry status to <em>Scratched</em>. Scratched entries are shown with reduced opacity and excluded from results tables. They remain in the system for record-keeping.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# RESULTS #}
+  <div class="section hidden" id="section-results">
+    <div class="space-y-4">
+      {% call accordion('Recording results — inline editor') %}
+        From the manage class page (<strong>Enter / Manage</strong> on a class), scroll to the results table. Enter a place number, time (as <code>M:SS</code> or total seconds), or tick DNF/DNS/DSQ. Click <strong>Save All Results</strong> to commit. Results are broadcast live to anyone watching the leaderboard.
+      {% endcall %}
+      {% call accordion('Time format') %}
+        Times can be entered as:
+        <ul class="mt-1 space-y-0.5 text-sm list-disc list-inside">
+          <li><code>3:42.50</code> — 3 minutes, 42.5 seconds</li>
+          <li><code>3:42</code> — 3 minutes, 42 seconds</li>
+          <li><code>222.5</code> — 222.5 seconds (plain number)</li>
+        </ul>
+      {% endcall %}
+      {% call accordion('DNF / DNS / DSQ') %}
+        <ul class="mt-1 space-y-1 text-sm">
+          <li><strong>DNF</strong> — Did Not Finish. Started the race but didn't complete it.</li>
+          <li><strong>DNS</strong> — Did Not Start. Withdrew before the race began.</li>
+          <li><strong>DSQ</strong> — Disqualified. Finished but excluded from results.</li>
+        </ul>
+        These flags are mutually exclusive — setting one clears the others. Entries with these flags are listed at the bottom of results.
+      {% endcall %}
+      {% call accordion('Event leaderboard & standings') %}
+        Go to <strong>Overall Results</strong> from an event to see the full cross-race leaderboard. Points are accumulated per result. The page shows both <em>Group standings</em> and <em>Crew standings</em>.
+      {% endcall %}
+      {% call accordion('Exporting results') %}
+        From the event leaderboard page, use the <strong>Export CSV</strong> or <strong>Export PDF</strong> buttons to download results. CSV is useful for spreadsheets; PDF produces a formatted report with group and crew standings plus race-by-race pages.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# TAP TO FINISH #}
+  <div class="section hidden" id="section-tap-to-finish">
+    <div class="space-y-4">
+      {% call accordion('What is Tap to Finish?') %}
+        Tap to Finish is a mobile-optimised screen for recording finish order in real time. Open it on your phone at the start line. As participants finish, tap their name — they move to the finish list in order. No typing required.
+      {% endcall %}
+      {% call accordion('Opening Tap to Finish') %}
+        From <strong>My Races</strong>, tap the class button (e.g. <em>Junior</em>) on the race card. On desktop, go to the race detail page → <strong>Enter / Manage</strong> on the class → switch to the <strong>Tap</strong> tab.
+      {% endcall %}
+      {% call accordion('Race timer') %}
+        If the race has been started (clock icon shows), a live timer counts up from the start time. When you tap a participant, their elapsed time is automatically recorded alongside their place. The timer is synced to the server — it's consistent even if you reload the page or share it across multiple devices.
+        <br><br>
+        If the race hasn't been started yet, a <strong>Start Race</strong> button appears. Tap it to begin timing.
+      {% endcall %}
+      {% call accordion('Undoing a tap') %}
+        Tap the ↩ (undo) icon next to any entry in the finish list to move them back to <em>Still Racing</em>. Their recorded time is cleared.
+      {% endcall %}
+      {% call accordion('Saving results') %}
+        Tap <strong>💾 Save Results</strong> at the bottom. Results go live immediately. You can re-open the tap screen to make corrections — previous results are restored so you can undo and re-tap.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# MY RACES (volunteer) #}
+  <div class="section hidden" id="section-my-races">
+    <div class="space-y-4">
+      {% call accordion('What you see on My Races') %}
+        My Races shows every race you're assigned to, across all your active events — sorted by date and time. Races are highlighted when they're starting soon (amber = within 15 minutes, green pulse = in progress now).
+      {% endcall %}
+      {% call accordion('Assigned vs full runsheet') %}
+        If your organiser has pinned you to specific races using the volunteer assignment tool, you'll see a <strong>📌 Assigned</strong> badge — those are your personal races. If no specific races are pinned, you see all races for your event.
+      {% endcall %}
+      {% call accordion('Recording results as a volunteer') %}
+        Tap the class button on a race card to open the Tap to Finish screen. Record finish order, then save. You can only record results for races within your assigned events.
+      {% endcall %}
+      {% call accordion('Notifications') %}
+        If your organiser assigns you to a race or makes changes, you'll see a notification banner appear at the top of your screen — even if you're on a different page. Keep the app open for best results.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# MY GROUP (group_leader) #}
+  <div class="section hidden" id="section-my-group">
+    <div class="space-y-4">
+      {% call accordion('My Group page') %}
+        The My Group page shows all participants and crews in your Scout group. From here you can add participants, create crews, and assign participants to crews.
+      {% endcall %}
+      {% call accordion('Adding participants') %}
+        Scroll to the <em>Add Participant</em> form at the bottom of the My Group page. Enter the full name and optionally assign to a crew. You can also add participants from the global <strong>Participants</strong> list.
+      {% endcall %}
+      {% call accordion('Managing crews') %}
+        Go to <strong>Crews</strong> in the navigation to create and edit crews. Each crew belongs to a group. Assign participants to crews from either the Crew detail page or the Group detail page using the inline crew dropdowns.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# GROUPS & CREWS #}
+  <div class="section hidden" id="section-groups-crews">
+    <div class="space-y-4">
+      {% call accordion('Groups') %}
+        A group represents a Sea Scout unit (e.g. "1st Auckland Sea Scouts"). Each group can have a district, region, and contact details. Groups contain participants and crews.
+      {% endcall %}
+      {% call accordion('Crews') %}
+        A crew is a named team within a group. Participants are assigned to crews. When entering a crew in a race, the entire crew races as one entry. Crew names appear on leaderboards and result exports.
+      {% endcall %}
+      {% call accordion('Participants') %}
+        Participants are individual scouts. They belong to a group and optionally to a crew. The global Participants page supports search and group filtering. Participants can be entered in races individually or as part of their crew.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# STAFF #}
+  <div class="section hidden" id="section-staff">
+    <div class="space-y-4">
+      {% call accordion('Adding existing users as staff') %}
+        From the event's <strong>Staff &amp; Volunteers</strong> page, use the <em>Add existing user</em> form. Select the user and their role (staff or volunteer) from the dropdown.
+      {% endcall %}
+      {% call accordion('Creating new volunteers') %}
+        Use the <strong>Create new volunteer</strong> form on the Staff page. Enter the volunteer's full name — Helm creates a user account and generates a unique <strong>access code</strong> (e.g. <code>W3F-TTZ</code>). Give this code to the volunteer — they use it to log in instead of a password.
+      {% endcall %}
+      {% call accordion('Access codes') %}
+        Access codes are 6-character codes (e.g. <code>W3F-TTZ</code>) used by volunteers and group leaders to log in. They avoid the need to set up passwords for race-day helpers. Codes are shown on the Staff page and in the flash message when a volunteer is created.
+      {% endcall %}
+      {% call accordion('Removing staff') %}
+        Click the <strong>×</strong> button next to a team member on the Staff page. This removes their event assignment. If they're assigned to specific races, those race assignments are also removed when the app next processes them.
+      {% endcall %}
+      {% call accordion('Assigning volunteers to specific races') %}
+        From a <strong>Race detail</strong> page, use the <em>Race Volunteers</em> panel to select which volunteers are responsible for that race. This creates their personal runsheet on the My Races page.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# REGISTRATION #}
+  <div class="section hidden" id="section-registration">
+    <div class="space-y-4">
+      {% call accordion('Self-registration') %}
+        If your organiser has shared a <strong>HELM-XXXX</strong> code (or a registration link), visit that link — no login required. You'll see a form to enter your group name and choose which participants and races to register for.
+      {% endcall %}
+      {% call accordion('What happens after registering') %}
+        Your entries are created with <em>registered</em> status. The event organiser or staff can then confirm or scratch them from the manage class page. You'll receive a confirmation page with a summary.
+      {% endcall %}
+    </div>
+  </div>
+
+  {# BROADCASTS #}
+  <div class="section hidden" id="section-broadcasts">
+    <div class="space-y-4">
+      {% call accordion('Receiving broadcasts') %}
+        When an organiser or staff member sends a broadcast, a banner appears at the top of your screen — even if you're on a different page within the app. It also triggers a browser notification (if you've granted permission) and a short audio ping.
+      {% endcall %}
+      {% call accordion('Targeted broadcasts') %}
+        Broadcasts can be sent to everyone, or targeted to a specific role — Volunteers only, Staff only, Group leaders only, or Organisers only. You'll only see messages intended for your role.
+      {% endcall %}
+      {% if current_user.role in ['admin', 'organiser', 'staff'] %}
+      {% call accordion('Sending a broadcast') %}
+        From an <strong>Event detail</strong> page, find the <em>Broadcast Message</em> sidebar card. Type your message, choose who to send it to, and click <strong>Send</strong>. The message appears instantly on all connected devices matching the target role.
+      {% endcall %}
+      {% endif %}
+    </div>
+  </div>
+
+  {# PWA / APP INSTALL #}
+  <div class="section hidden" id="section-pwa">
+    <div class="space-y-4">
+      {% call accordion('Installing Helm on your device') %}
+        Helm is a <strong>Progressive Web App</strong> — you can install it on your phone or tablet for a native app-like experience with no app store required.
+        <ul class="mt-2 space-y-1 text-sm list-disc list-inside">
+          <li><strong>Android (Chrome):</strong> Tap the three-dot menu → <em>Add to Home Screen</em>. Or tap <em>Install</em> on the snackbar that appears after a few seconds.</li>
+          <li><strong>iPhone/iPad (Safari):</strong> Tap the Share button (□↑) → <em>Add to Home Screen</em>.</li>
+          <li><strong>Desktop (Chrome/Edge):</strong> Click the install icon in the address bar.</li>
+        </ul>
+      {% endcall %}
+      {% call accordion('Why install it?') %}
+        <ul class="mt-1 space-y-1 text-sm list-disc list-inside">
+          <li>Launches full-screen — no browser chrome</li>
+          <li>Faster load times via cached assets</li>
+          <li>Works better on race day with patchy mobile signal</li>
+          <li>Feels like a native app on your home screen</li>
+        </ul>
+      {% endcall %}
+      {% call accordion('Keyboard shortcuts (desktop)') %}
+        <ul class="mt-1 space-y-1 text-sm">
+          <li><kbd class="bg-slate-100 border border-slate-300 rounded px-1.5 py-0.5 text-xs">Ctrl</kbd> + <kbd class="bg-slate-100 border border-slate-300 rounded px-1.5 py-0.5 text-xs">S</kbd> — Save the current form (results, entry, etc.)</li>
+        </ul>
+      {% endcall %}
+    </div>
+  </div>
+
+  {# Fallback for other sections not explicitly sectioned above #}
+  <div class="section hidden" id="section-events-gl">
+    <div class="space-y-4">
+      {% call accordion('Viewing events as a Group Leader') %}
+        The <strong>Events</strong> page lists all published and active events. Click any event to see its races, schedule, and current results. Use the <strong>Overall Results</strong> link to see how your group is performing in the standings.
+      {% endcall %}
+    </div>
+  </div>
+
+</div>
+
+{# Accordion macro #}
+{% macro accordion(title) %}
+<details class="card overflow-hidden group">
+  <summary class="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none list-none hover:bg-slate-50 transition">
+    <span class="font-semibold text-sm text-slate-800">{{ title }}</span>
+    <span class="text-slate-400 text-lg leading-none group-open:rotate-180 transition-transform duration-200">⌄</span>
+  </summary>
+  <div class="px-4 pb-4 pt-1 text-sm text-slate-600 leading-relaxed border-t border-slate-100">
+    {{ caller() }}
+  </div>
+</details>
+{% endmacro %}
+
+<script>
+const ROLE = {{ current_user.role | tojson }};
+
+// Map roles to their default first section
+const roleDefaults = {
+  volunteer:    'my-races',
+  group_leader: 'my-group',
+  admin:        'events',
+  organiser:    'events',
+  staff:        'entries',
+};
+
+function showSection(id) {
+  document.querySelectorAll('.section').forEach(el => el.classList.add('hidden'));
+  document.querySelectorAll('.section-tab').forEach(el => {
+    el.classList.remove('bg-navy', 'text-white', 'border-navy');
+    el.classList.add('bg-white', 'text-slate-600', 'border-slate-200', 'hover:border-navy/30');
+  });
+  const sec = document.getElementById('section-' + id);
+  const tab = document.getElementById('tab-' + id);
+  if (sec) sec.classList.remove('hidden');
+  if (tab) {
+    tab.classList.add('bg-navy', 'text-white', 'border-navy');
+    tab.classList.remove('bg-white', 'text-slate-600', 'border-slate-200', 'hover:border-navy/30');
+  }
+  // Persist choice in sessionStorage
+  sessionStorage.setItem('helpSection', id);
+}
+
+// Restore last visited section or use role default
+const saved = sessionStorage.getItem('helpSection');
+const def   = roleDefaults[ROLE] || 'events';
+showSection(saved || def);
+
+// Handle anchor links like /help#tap-to-finish
+if (location.hash) {
+  showSection(location.hash.slice(1));
+}
+</script>
+{% endblock %}

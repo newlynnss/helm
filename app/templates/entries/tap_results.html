@@ -9,10 +9,33 @@
       <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
       <h1 class="text-lg font-bold text-slate-800 leading-tight">{{ race_class.name }}</h1>
     </div>
-    <div class="text-xs bg-brass/10 text-brass-dark font-semibold px-3 py-1.5 rounded-full border border-brass/20">
+    <div id="progress-badge" class="text-xs bg-brass/10 text-brass-dark font-semibold px-3 py-1.5 rounded-full border border-brass/20 tabular-nums">
       Tap to finish
     </div>
   </div>
+
+  {# Timer bar #}
+  {% if race.started_at %}
+  <div class="bg-navy text-white rounded-2xl px-4 py-3 mb-4 flex items-center gap-3">
+    <span class="text-2xl">⏱</span>
+    <div class="flex-1">
+      <div class="text-xs text-white/60 uppercase tracking-wide">Race time</div>
+      <div id="timer-display" class="font-mono font-bold text-2xl tabular-nums tracking-wider">0:00.00</div>
+    </div>
+    <div id="progress-badge-timer" class="text-xs bg-white/10 text-white/80 font-semibold px-3 py-1.5 rounded-full tabular-nums"></div>
+  </div>
+  {% else %}
+  <div class="bg-slate-100 rounded-2xl px-4 py-3 mb-4 flex items-center gap-3">
+    <span class="text-xl">🚦</span>
+    <span class="flex-1 text-sm text-slate-600">Race not yet started — times won't be recorded automatically.</span>
+    <form method="post" action="/races/{{ race.id }}/start">
+      <button type="submit"
+        class="text-xs bg-navy text-white font-bold px-4 py-2 rounded-xl hover:bg-navy-600 transition">
+        Start Race
+      </button>
+    </form>
+  </div>
+  {% endif %}
 
   {# Instructions #}
   <div class="bg-navy/5 border border-navy/10 rounded-2xl p-3 mb-4 text-xs text-slate-600 flex gap-2 items-start">
@@ -47,6 +70,7 @@
     <input type="hidden" name="finish_order" id="finish_order_input">
     <input type="hidden" name="dnf_ids" id="dnf_ids_input">
     <input type="hidden" name="dns_ids" id="dns_ids_input">
+    <input type="hidden" name="entry_times" id="entry_times_input">
     <button type="submit" id="save-btn"
       class="w-full bg-navy text-white font-bold py-4 rounded-2xl text-base hover:bg-navy-600 transition active:scale-95 shadow-lg">
       💾 Save Results
@@ -57,6 +81,9 @@
 
 {# Entry data injected for JS #}
 <script>
+// Race timer — ms since epoch when race started (0 = not started)
+const RACE_STARTED_MS = {% if race.started_at %}{{ (race.started_at.timestamp() * 1000) | int }}{% else %}0{% endif %};
+
 const ENTRIES = [
   {% for e in entries %}
   {
@@ -68,15 +95,39 @@ const ENTRIES = [
     priorPlace: {{ e.result.place if e.result and e.result.place else 'null' }},
     priorDnf: {% if e.result and e.result.dnf %}true{% else %}false{% endif %},
     priorDns: {% if e.result and e.result.dns %}true{% else %}false{% endif %},
+    priorTime: {{ e.result.time_seconds if e.result and e.result.time_seconds else 'null' }},
   }{% if not loop.last %},{% endif %}
   {% endfor %}
 ];
 
 // State
-let finished = [];   // [{id, name, bib, group}]
+let finished = [];         // [{id, name, bib, group, elapsedMs}]
 let dnf = new Set();
 let dns = new Set();
-let pending = [];    // entry ids not yet placed
+let pending = [];          // entry ids not yet placed
+let entryTimes = {};       // {entryId: elapsedSeconds}
+
+// ── Timer ─────────────────────────────────────────────────────────────────
+
+function getElapsedMs() {
+  if (!RACE_STARTED_MS) return 0;
+  return Date.now() - RACE_STARTED_MS;
+}
+
+function formatElapsed(ms) {
+  const totalSec = Math.floor(ms / 1000);
+  const cents = Math.floor((ms % 1000) / 10);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2,'0')}.${String(cents).padStart(2,'0')}`;
+}
+
+if (RACE_STARTED_MS) {
+  setInterval(function() {
+    const el = document.getElementById('timer-display');
+    if (el) el.textContent = formatElapsed(getElapsedMs());
+  }, 100);
+}
 
 function init() {
   // Restore prior results if any
@@ -89,6 +140,8 @@ function init() {
   priorDnf.forEach(e => dnf.add(e.id));
   priorDns.forEach(e => dns.add(e.id));
   pending = priorOther.map(e => e.id);
+  // Restore captured times
+  priorFinished.forEach(e => { if (e.priorTime) entryTimes[e.id] = e.priorTime; });
 
   render();
 }
@@ -148,7 +201,7 @@ function render() {
         <div class="font-semibold text-slate-800 text-sm">${entry.name}</div>
         <div class="text-xs text-slate-400">${entry.group}</div>
       </div>
-      ${entry.bib ? `<span class="font-mono text-xs text-slate-400">#${entry.bib}</span>` : ''}
+      ${entryTimes[entry.id] ? `<span class="font-mono text-xs text-emerald-600 font-semibold">${formatElapsed(entryTimes[entry.id]*1000)}</span>` : (entry.bib ? `<span class="font-mono text-xs text-slate-400">#${entry.bib}</span>` : '')}
       <button type="button" onclick="undoFinish(${entry.id})"
         class="text-slate-300 hover:text-red-500 text-xl leading-none ml-2 flex-shrink-0" title="Undo">↩</button>
     `;
@@ -193,12 +246,38 @@ function render() {
   document.getElementById('finish_order_input').value = finished.map(e => e.id).join(',');
   document.getElementById('dnf_ids_input').value = [...dnf].join(',');
   document.getElementById('dns_ids_input').value = [...dns].join(',');
+  // entry_times: "id:seconds,id:seconds,..."
+  const etPairs = Object.entries(entryTimes).map(([k,v]) => `${k}:${v}`).join(',');
+  const etInput = document.getElementById('entry_times_input');
+  if (etInput) etInput.value = etPairs;
+
+  // Progress badge
+  const total = ENTRIES.length;
+  const remaining = pendingEntries.length;
+  const badge = document.getElementById('progress-badge');
+  if (badge) {
+    if (remaining === 0) {
+      badge.textContent = 'All done ✓';
+      badge.style.background = 'rgba(16,185,129,0.15)';
+      badge.style.color = '#065f46';
+      badge.style.borderColor = 'rgba(16,185,129,0.3)';
+    } else {
+      badge.textContent = `${remaining} of ${total} remaining`;
+      badge.style.background = '';
+      badge.style.color = '';
+      badge.style.borderColor = '';
+    }
+  }
 }
 
 function finishEntry(id) {
   const entry = ENTRIES.find(e => e.id === id);
   if (!entry) return;
   pending = pending.filter(i => i !== id);
+  // Capture elapsed time at moment of tap
+  if (RACE_STARTED_MS) {
+    entryTimes[id] = parseFloat((getElapsedMs() / 1000).toFixed(2));
+  }
   finished.push(entry);
   render();
 }

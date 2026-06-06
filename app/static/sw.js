@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scout-events-v3';
+const CACHE_NAME = 'scout-events-v5';
 const STATIC_ASSETS = [
   '/static/app.js',
   '/static/manifest.json',

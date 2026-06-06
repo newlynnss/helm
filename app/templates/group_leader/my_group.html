@@ -19,6 +19,39 @@
     </div>
   </div>
 
+  {# Events available to register for #}
+  {% set new_events = registerable | rejectattr('id', 'in', registered_event_ids) | list %}
+  {% if new_events or registerable %}
+  <div class="mb-6">
+    <h2 class="text-xs font-semibold text-slate-400 uppercase tracking-wider px-1 mb-3">
+      📋 Register for an Event
+    </h2>
+    <div class="space-y-2">
+      {% for event in registerable %}
+      <div class="card flex items-center gap-4 p-4">
+        <div class="flex-shrink-0 w-10 h-10 rounded-xl bg-navy/10 flex items-center justify-center text-xl">📅</div>
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold text-sm text-slate-800">{{ event.name }}</div>
+          <div class="text-xs text-slate-400 mt-0.5">
+            📍 {{ event.location or 'Location TBC' }} ·
+            {{ event.start_date.strftime('%d %b') }}{% if event.end_date != event.start_date %} – {{ event.end_date.strftime('%d %b %Y') }}{% else %} {{ event.start_date.strftime('%Y') }}{% endif %}
+          </div>
+        </div>
+        <a href="/my-group/register/{{ event.id }}"
+          class="flex-shrink-0 text-sm font-semibold px-4 py-2 rounded-xl transition
+          {% if event.id in registered_event_ids %}
+            bg-slate-100 text-slate-600 hover:bg-slate-200
+          {% else %}
+            bg-navy text-white hover:bg-navy-600
+          {% endif %}">
+          {% if event.id in registered_event_ids %}Manage Entries{% else %}Register →{% endif %}
+        </a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   {% if events_data %}
   <div class="space-y-5">
     {% for ed in events_data %}
@@ -94,9 +127,13 @@
         </table>
       </div>
 
-      <div class="px-4 py-3 border-t border-slate-100 flex gap-2">
+      <div class="px-4 py-3 border-t border-slate-100 flex gap-3 flex-wrap">
         <a href="/events/{{ event.id }}/results"
           class="text-xs text-navy hover:underline font-medium">Full event results →</a>
+        {% if event.registration_code and event.status in ['published', 'active'] %}
+        <a href="/my-group/register/{{ event.id }}"
+          class="text-xs text-slate-500 hover:text-navy hover:underline font-medium">Manage entries →</a>
+        {% endif %}
       </div>
       {% else %}
       <div class="px-4 py-6 text-center text-sm text-slate-400">No entries for your group in this event.</div>
@@ -122,13 +159,15 @@
     {% if group.crews %}
     <div class="divide-y divide-slate-50">
       {% for crew in group.crews | sort(attribute='name') %}
-      {% set members = group.participants | selectattr('crew_id', 'equalto', crew.id) | list %}
-      {% if members %}
+      {% if crew.memberships %}
       <div class="px-4 py-3">
         <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">⛵ {{ crew.name }}</div>
         <div class="flex flex-wrap gap-1.5">
-          {% for p in members | sort(attribute='full_name') %}
-          <span class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full">{{ p.full_name }}</span>
+          {% for m in crew.memberships | sort(attribute='participant.full_name') %}
+          <span class="text-xs px-2.5 py-1 rounded-full
+            {% if m.is_skipper %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-600{% endif %}">
+            {% if m.is_skipper %}⚓ {% endif %}{{ m.participant.full_name }}
+          </span>
           {% endfor %}
         </div>
       </div>
@@ -136,7 +175,7 @@
       {% endfor %}
     </div>
     {% endif %}
-    {% set unassigned = group.participants | selectattr('crew_id', 'none') | list %}
+    {% set unassigned = group.participants | selectattr('crew_memberships', 'equalto', []) | list %}
     {% if unassigned %}
     <div class="px-4 py-3 border-t border-slate-50">
       <div class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Individual members</div>

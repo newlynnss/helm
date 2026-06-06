@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..auth import get_current_user
-from ..models import Event, EventAssignment, Race, RaceClass, Entry, Result, Crew, Participant
+from ..models import Event, EventAssignment, Race, RaceClass, Entry, Result, Crew, Participant, RaceAssignment
 from ..dependencies import get_flash
 from ..templates import templates
 
@@ -27,8 +27,15 @@ def my_races(request: Request, db: Session = Depends(get_db)):
     if not user:
         return RedirectResponse("/auth/join", status_code=302)
 
-    # Volunteers see races from all assigned events
     assigned_event_ids = [a.event_id for a in user.event_assignments]
+
+    # Race-level assignments take priority — if set, only show those races
+    race_assignments = db.query(RaceAssignment).options(
+        joinedload(RaceAssignment.race)
+    ).filter(
+        RaceAssignment.user_id == user.id
+    ).all()
+    pinned_race_ids = {ra.race_id for ra in race_assignments}
 
     events = db.query(Event).options(
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries),
@@ -40,10 +47,14 @@ def my_races(request: Request, db: Session = Depends(get_db)):
     today = date.today()
     now = datetime.now()
 
-    # Build a flat list of races with context
     race_list = []
     for event in events:
         for race in sorted(event.races, key=lambda r: (r.race_date or date.max, r.race_time or "")):
+            # Skip races not in pinned list (if pinned list is non-empty for this event)
+            event_pinned = {ra.race_id for ra in race_assignments if ra.race.event_id == event.id}
+            if event_pinned and race.id not in event_pinned:
+                continue
+
             entry_count = sum(
                 1 for rc in race.classes
                 for e in rc.entries if e.status != "scratched"
@@ -52,7 +63,6 @@ def my_races(request: Request, db: Session = Depends(get_db)):
                 1 for rc in race.classes
                 for e in rc.entries if e.result is not None
             )
-            # Compute countdown
             countdown_mins = None
             if race.race_date and race.race_time:
                 try:
@@ -69,6 +79,7 @@ def my_races(request: Request, db: Session = Depends(get_db)):
                 "result_count": result_count,
                 "countdown_mins": countdown_mins,
                 "is_today": race.race_date == today if race.race_date else False,
+                "pinned": bool(pinned_race_ids),
             })
 
     return templates.TemplateResponse(

@@ -8,7 +8,7 @@ from collections import defaultdict
 from ..database import get_db
 from ..auth import get_current_user
 from ..models import Event, Race, RaceClass, Entry, Result, Crew, Participant, Group
-from ..dependencies import get_flash, flash_url
+from ..dependencies import get_flash, flash_url, parse_time_seconds
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
 
@@ -149,26 +149,23 @@ async def save_results(
         dsq = form.get(f"{prefix}dsq") == "on"
         notes = form.get(f"{prefix}notes", "").strip()
 
-        # Parse time m:ss.xx or seconds
-        time_seconds = None
-        if time_raw:
-            try:
-                if ":" in time_raw:
-                    parts = time_raw.split(":")
-                    time_seconds = int(parts[0]) * 60 + float(parts[1])
-                else:
-                    time_seconds = float(time_raw)
-            except (ValueError, IndexError):
-                pass
+        place = int(place_raw) if place_raw.isdigit() else None
+        time_seconds = parse_time_seconds(time_raw)
+        points = float(points_raw) if points_raw else None
+
+        # Mutually exclusive: DNF/DNS/DSQ clear place and time
+        if dnf or dns or dsq:
+            place = None
+            time_seconds = None
 
         result = entry.result
         if result is None:
             result = Result(entry_id=entry.id, recorded_by=user.id)
             db.add(result)
 
-        result.place = int(place_raw) if place_raw.isdigit() else None
+        result.place = place
         result.time_seconds = time_seconds
-        result.points = float(points_raw) if points_raw else None
+        result.points = points
         result.dnf = dnf
         result.dns = dns
         result.dsq = dsq
@@ -220,8 +217,9 @@ def event_results(event_id: int, request: Request, db: Session = Depends(get_db)
     if not event:
         raise HTTPException(404)
 
-    # Aggregate points across all races
+    # Aggregate points across all races — by group and by crew
     group_totals: dict[int, dict] = defaultdict(lambda: {"name": "", "points": 0, "races": 0})
+    crew_totals: dict[int, dict] = defaultdict(lambda: {"name": "", "group": "", "points": 0, "races": 0})
     for race in event.races:
         for rc in race.classes:
             for entry in rc.entries:
@@ -233,8 +231,16 @@ def event_results(event_id: int, request: Request, db: Session = Depends(get_db)
                     if entry.result and entry.result.points:
                         group_totals[gid]["points"] += entry.result.points
                     group_totals[gid]["races"] += 1
+                if entry.entry_type == "crew" and entry.crew_id and entry.crew:
+                    cid = entry.crew_id
+                    crew_totals[cid]["name"] = entry.crew.name
+                    crew_totals[cid]["group"] = entry.group_name
+                    if entry.result and entry.result.points:
+                        crew_totals[cid]["points"] += entry.result.points
+                    crew_totals[cid]["races"] += 1
 
     leaderboard = sorted(group_totals.values(), key=lambda x: -x["points"])
+    crew_leaderboard = sorted(crew_totals.values(), key=lambda x: -x["points"])
 
     return templates.TemplateResponse(
         "results/event_leaderboard.html",
@@ -242,6 +248,7 @@ def event_results(event_id: int, request: Request, db: Session = Depends(get_db)
             **_base(request, db),
             "event": event,
             "leaderboard": leaderboard,
+            "crew_leaderboard": crew_leaderboard,
             **get_flash(request),
         },
     )
@@ -334,6 +341,30 @@ def export_startlist_pdf(race_id: int, request: Request, db: Session = Depends(g
 
     pdf_bytes = _generate_startlist_pdf(race)
     fname = f"startlist_{race.event.name}_{race.name}.pdf".replace(" ", "_")
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.get("/events/{event_id}/results/export/pdf")
+def export_event_pdf(event_id: int, request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/auth/login", status_code=302)
+
+    event = db.query(Event).options(
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+    ).filter(Event.id == event_id).first()
+    if not event:
+        raise HTTPException(404)
+
+    pdf_bytes = _generate_event_pdf(event)
+    fname = f"results_{event.name}.pdf".replace(" ", "_")
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -454,6 +485,137 @@ def _generate_race_pdf(race) -> bytes:
                 pdf.cell(w, 6, str(val), border=1, fill=fill)
             pdf.ln()
         pdf.ln(4)
+
+    return bytes(pdf.output())
+
+
+def _generate_event_pdf(event) -> bytes:
+    from fpdf import FPDF
+    from collections import defaultdict
+
+    class PDF(FPDF):
+        def header(self):
+            self.set_font("Helvetica", "B", 14)
+            self.set_text_color(12, 27, 51)
+            self.cell(0, 8, "Helm – Overall Event Results", ln=True, align="C")
+            self.set_font("Helvetica", "", 10)
+            self.cell(0, 6, event.name, ln=True, align="C")
+            if event.start_date:
+                self.cell(0, 5, event.start_date.strftime("%d %B %Y"), ln=True, align="C")
+            self.ln(4)
+            self.set_draw_color(12, 27, 51)
+            self.line(10, self.get_y(), 200, self.get_y())
+            self.ln(4)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("Helvetica", "I", 8)
+            self.set_text_color(128)
+            self.cell(0, 10, f"Page {self.page_no()}", align="C")
+
+    pdf = PDF(orientation="L", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    # Group standings
+    group_totals: dict = defaultdict(lambda: {"name": "", "points": 0.0})
+    crew_totals: dict = defaultdict(lambda: {"name": "", "group": "", "points": 0.0})
+    for race in event.races:
+        for rc in race.classes:
+            for entry in rc.entries:
+                if entry.status == "scratched":
+                    continue
+                gid = entry.resolved_group_id
+                if gid:
+                    group_totals[gid]["name"] = entry.group_name
+                    if entry.result and entry.result.points:
+                        group_totals[gid]["points"] += entry.result.points
+                if entry.entry_type == "crew" and entry.crew_id and entry.crew:
+                    crew_totals[entry.crew_id]["name"] = entry.crew.name
+                    crew_totals[entry.crew_id]["group"] = entry.group_name
+                    if entry.result and entry.result.points:
+                        crew_totals[entry.crew_id]["points"] += entry.result.points
+
+    group_lb = sorted(group_totals.values(), key=lambda x: -x["points"])
+    crew_lb = sorted(crew_totals.values(), key=lambda x: -x["points"])
+
+    def _standings_table(title, rows, cols):
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.set_fill_color(12, 27, 51)
+        pdf.set_text_color(255, 255, 255)
+        pdf.cell(0, 7, f"  {title}", ln=True, fill=True)
+        pdf.set_text_color(0, 0, 0)
+        pdf.ln(1)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_fill_color(220, 230, 242)
+        for hdr, w in cols:
+            pdf.cell(w, 6, hdr, border=1, fill=True)
+        pdf.ln()
+        pdf.set_font("Helvetica", "", 9)
+        for i, row in enumerate(rows):
+            fill = i % 2 == 0
+            if fill:
+                pdf.set_fill_color(245, 248, 252)
+            for val, w in zip(row, [c[1] for c in cols]):
+                pdf.cell(w, 6, str(val), border=1, fill=fill)
+            pdf.ln()
+        pdf.ln(5)
+
+    if group_lb:
+        _standings_table(
+            "Group Standings",
+            [(i + 1, g["name"], f"{g['points']:.1f}") for i, g in enumerate(group_lb)],
+            [("Pos", 18), ("Group", 120), ("Points", 30)],
+        )
+
+    if crew_lb:
+        _standings_table(
+            "Crew Standings",
+            [(i + 1, g["name"], g["group"], f"{g['points']:.1f}") for i, g in enumerate(crew_lb)],
+            [("Pos", 18), ("Crew", 80), ("Group", 70), ("Points", 30)],
+        )
+
+    # Race-by-race breakdown
+    for race in sorted(event.races, key=lambda r: r.sort_order):
+        pdf.add_page()
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.set_text_color(12, 27, 51)
+        pdf.cell(0, 8, race.name, ln=True)
+        pdf.set_text_color(0, 0, 0)
+        pdf.ln(2)
+
+        for rc in sorted(race.classes, key=lambda c: c.sort_order):
+            active = [e for e in rc.entries if e.status != "scratched"]
+            if not active:
+                continue
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.set_fill_color(12, 27, 51)
+            pdf.set_text_color(255, 255, 255)
+            pdf.cell(0, 6, f"  {rc.name}", ln=True, fill=True)
+            pdf.set_text_color(0, 0, 0)
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.set_fill_color(220, 230, 242)
+            for hdr, w in [("Pos", 16), ("Bib", 14), ("Entry", 72), ("Group", 52), ("Time", 26), ("Points", 20)]:
+                pdf.cell(w, 6, hdr, border=1, fill=True)
+            pdf.ln()
+            pdf.set_font("Helvetica", "", 9)
+            sorted_entries = sorted(active, key=lambda e: (e.result.place or 999) if e.result else 999)
+            for i, entry in enumerate(sorted_entries):
+                r = entry.result
+                fill = i % 2 == 0
+                if fill:
+                    pdf.set_fill_color(245, 248, 252)
+                for val, w in [
+                    (r.status_label if r else "—", 16),
+                    (entry.bib_number or "—", 14),
+                    (entry.display_name[:36], 72),
+                    (entry.group_name[:26], 52),
+                    (r.time_display if r else "—", 26),
+                    (str(r.points or "—") if r else "—", 20),
+                ]:
+                    pdf.cell(w, 6, str(val), border=1, fill=fill)
+                pdf.ln()
+            pdf.ln(3)
 
     return bytes(pdf.output())
 

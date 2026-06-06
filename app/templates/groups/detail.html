@@ -39,19 +39,67 @@
       {% if group.crews %}
       <ul class="divide-y divide-gray-50">
         {% for crew in group.crews | sort(attribute='name') %}
-        <li class="flex items-center justify-between px-4 py-3">
-          <div>
-            <div class="text-sm font-medium text-gray-800">{{ crew.name }}</div>
-            {% if crew.description %}<div class="text-xs text-gray-400">{{ crew.description }}</div>{% endif %}
-            <div class="text-xs text-gray-400 mt-0.5">
-              {{ group.participants | selectattr('crew_id', 'equalto', crew.id) | list | length }} member{% if group.participants | selectattr('crew_id', 'equalto', crew.id) | list | length != 1 %}s{% endif %}
+        <li class="px-4 py-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-medium text-gray-800">{{ crew.name }}</div>
+              {% if crew.description %}<div class="text-xs text-gray-400">{{ crew.description }}</div>{% endif %}
             </div>
+            {% if can_edit %}
+            <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
+              onsubmit="return confirm('Delete crew {{ crew.name }}?')">
+              <button class="text-gray-300 hover:text-red-500 transition text-lg leading-none flex-shrink-0">×</button>
+            </form>
+            {% endif %}
           </div>
+          {# Crew members via CrewMembership #}
+          {% if crew.memberships %}
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            {% for m in crew.memberships | sort(attribute='participant.full_name') %}
+            <div class="flex items-center gap-1 text-xs rounded-full px-2.5 py-1
+              {% if m.is_skipper %}bg-amber-100 text-amber-800 border border-amber-300
+              {% else %}bg-slate-100 text-slate-600{% endif %}">
+              {% if m.is_skipper %}<span title="Skipper">⚓</span>{% endif %}
+              <span>{{ m.participant.full_name }}</span>
+              {% if can_edit %}
+              <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/toggle-skipper" class="inline">
+                <button type="submit" title="{% if m.is_skipper %}Remove skipper{% else %}Set as skipper{% endif %}"
+                  class="ml-0.5 opacity-50 hover:opacity-100 text-amber-600">⚓</button>
+              </form>
+              <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/remove" class="inline">
+                <button type="submit" class="ml-0.5 opacity-40 hover:opacity-100 hover:text-red-500">×</button>
+              </form>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="text-xs text-gray-400 mt-1">No members assigned</div>
+          {% endif %}
+          {# Add member to crew #}
           {% if can_edit %}
-          <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
-            onsubmit="return confirm('Delete crew {{ crew.name }}?')">
-            <button class="text-gray-300 hover:text-red-500 transition text-lg leading-none">×</button>
-          </form>
+          <details class="mt-2">
+            <summary class="text-xs text-navy hover:underline cursor-pointer font-medium">+ Add member</summary>
+            <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/add"
+              class="mt-2 flex flex-wrap gap-2 items-end">
+              <select name="participant_id" required
+                class="text-xs border border-gray-200 rounded-xl px-2.5 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
+                <option value="">— select member —</option>
+                {% set member_pids = crew.memberships | map(attribute='participant_id') | list %}
+                {% for p in group.participants | sort(attribute='full_name') %}
+                {% if p.id not in member_pids %}
+                <option value="{{ p.id }}">{{ p.full_name }}</option>
+                {% endif %}
+                {% endfor %}
+              </select>
+              <label class="flex items-center gap-1.5 text-xs text-gray-600">
+                <input type="checkbox" name="is_skipper" value="1" class="accent-amber-500">
+                Skipper
+              </label>
+              <button type="submit"
+                class="bg-navy text-white text-xs px-3 py-1.5 rounded-xl hover:bg-navy-600 transition">Add</button>
+            </form>
+          </details>
           {% endif %}
         </li>
         {% endfor %}
@@ -86,18 +134,17 @@
               {% if p.email %}✉️ {{ p.email }}{% endif %}
             </div>
           </div>
-          {% if can_edit and group.crews %}
-          <form method="post" action="/groups/{{ group.id }}/participants/{{ p.id }}/set-crew" class="flex-shrink-0">
-            <select name="crew_id" onchange="this.form.submit()"
-              class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400 max-w-[110px]">
-              <option value="" {% if not p.crew_id %}selected{% endif %}>No crew</option>
-              {% for crew in group.crews | sort(attribute='name') %}
-              <option value="{{ crew.id }}" {% if p.crew_id == crew.id %}selected{% endif %}>{{ crew.name }}</option>
-              {% endfor %}
-            </select>
-          </form>
-          {% elif p.crew %}
-          <span class="text-xs text-gray-400 flex-shrink-0">⛵ {{ p.crew.name }}</span>
+          {# Show all crew memberships #}
+          {% set p_crews = p.crew_memberships | map(attribute='crew') | list %}
+          {% if p_crews %}
+          <div class="flex flex-wrap gap-1 flex-shrink-0">
+            {% for m in p.crew_memberships %}
+            <span class="text-xs px-2 py-0.5 rounded-full
+              {% if m.is_skipper %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-500{% endif %}">
+              {% if m.is_skipper %}⚓ {% endif %}{{ m.crew.name }}
+            </span>
+            {% endfor %}
+          </div>
           {% endif %}
           {% if can_edit %}
           <form method="post" action="/groups/{{ group.id }}/participants/{{ p.id }}/delete"

@@ -61,7 +61,8 @@ class Crew(Base):
     created_at = Column(DateTime, server_default=func.now())
 
     group = relationship("Group", back_populates="crews")
-    participants = relationship("Participant", back_populates="crew")
+    participants = relationship("Participant", back_populates="crew")  # via legacy crew_id
+    memberships = relationship("CrewMembership", back_populates="crew", cascade="all, delete-orphan")
     entries = relationship("Entry", back_populates="crew", foreign_keys="Entry.crew_id")
 
 
@@ -77,10 +78,19 @@ class Participant(Base):
     created_at = Column(DateTime, server_default=func.now())
 
     group = relationship("Group", back_populates="participants")
-    crew = relationship("Crew", back_populates="participants")
+    crew = relationship("Crew", back_populates="participants")  # legacy primary crew
+    crew_memberships = relationship("CrewMembership", back_populates="participant", cascade="all, delete-orphan")
     entries = relationship(
         "Entry", back_populates="participant", foreign_keys="Entry.participant_id"
     )
+
+    @property
+    def all_crews(self):
+        return [m.crew for m in self.crew_memberships]
+
+    @property
+    def skipper_of(self):
+        return [m.crew for m in self.crew_memberships if m.is_skipper]
 
 
 class Event(Base):
@@ -134,13 +144,20 @@ class Race(Base):
     # scheduled | active | completed | cancelled
     status = Column(String(20), default="scheduled", nullable=False)
     sort_order = Column(Integer, default=0)
+    started_at = Column(DateTime, nullable=True)  # wall-clock start for live timing
     created_at = Column(DateTime, server_default=func.now())
+
+    session_label = Column(String(50), nullable=True)  # e.g. "Session 1" — shown instead of time
 
     event = relationship("Event", back_populates="races")
     classes = relationship(
         "RaceClass", back_populates="race", cascade="all, delete-orphan"
     )
     entries = relationship("Entry", back_populates="race")
+    volunteer_assignments = relationship(
+        "RaceAssignment", back_populates="race", cascade="all, delete-orphan"
+    )
+    heats = relationship("Heat", back_populates="race", cascade="all, delete-orphan")
 
 
 class RaceClass(Base):
@@ -152,9 +169,14 @@ class RaceClass(Base):
     description = Column(Text)
     max_entries = Column(Integer)
     sort_order = Column(Integer, default=0)
+    # Class-level schedule (overrides race-level if set)
+    class_date = Column(Date, nullable=True)
+    class_time = Column(String(10), nullable=True)
+    session_label = Column(String(50), nullable=True)  # e.g. "Session 2"
 
     race = relationship("Race", back_populates="classes")
     entries = relationship("Entry", back_populates="race_class")
+    heats = relationship("Heat", back_populates="race_class", cascade="all, delete-orphan")
 
 
 class Entry(Base):
@@ -169,6 +191,7 @@ class Entry(Base):
     crew_id = Column(Integer, ForeignKey("crews.id"), nullable=True)
     participant_id = Column(Integer, ForeignKey("participants.id"), nullable=True)
     bib_number = Column(String(20))
+    heat_id = Column(Integer, ForeignKey("heats.id"), nullable=True)
     # registered | confirmed | scratched
     status = Column(String(20), default="registered", nullable=False)
     registered_by = Column(Integer, ForeignKey("users.id"), nullable=True)
@@ -181,6 +204,7 @@ class Entry(Base):
     participant = relationship(
         "Participant", back_populates="entries", foreign_keys=[participant_id]
     )
+    heat = relationship("Heat", back_populates="entries")
     result = relationship("Result", back_populates="entry", uselist=False)
 
     @property
@@ -262,7 +286,54 @@ class BroadcastMessage(Base):
     event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
     message = Column(Text, nullable=False)
     sent_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # None = everyone; otherwise a specific role string
+    target_role = Column(String(20), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     event = relationship("Event")
     sender = relationship("User", foreign_keys=[sent_by])
+
+
+class RaceAssignment(Base):
+    """Pins a specific volunteer/staff to a specific race (subset of their event assignment)."""
+    __tablename__ = "race_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    race_id = Column(Integer, ForeignKey("races.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    race = relationship("Race", back_populates="volunteer_assignments")
+    user = relationship("User")
+
+
+class CrewMembership(Base):
+    """Junction table: a participant can belong to multiple crews, with optional skipper flag."""
+    __tablename__ = "crew_memberships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    crew_id = Column(Integer, ForeignKey("crews.id"), nullable=False)
+    participant_id = Column(Integer, ForeignKey("participants.id"), nullable=False)
+    is_skipper = Column(Boolean, default=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    crew = relationship("Crew", back_populates="memberships")
+    participant = relationship("Participant", back_populates="crew_memberships")
+
+
+class Heat(Base):
+    """A heat is a sub-division of a race class — e.g. Heat 1A, Heat 1B."""
+    __tablename__ = "heats"
+
+    id = Column(Integer, primary_key=True, index=True)
+    race_id = Column(Integer, ForeignKey("races.id"), nullable=False)
+    class_id = Column(Integer, ForeignKey("race_classes.id"), nullable=True)
+    heat_number = Column(Integer, nullable=False, default=1)
+    name = Column(String(100))  # e.g. "Heat A", "Semi-Final"
+    status = Column(String(20), default="scheduled")  # scheduled|active|completed
+    started_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    race = relationship("Race", back_populates="heats")
+    race_class = relationship("RaceClass", back_populates="heats")
+    entries = relationship("Entry", back_populates="heat")

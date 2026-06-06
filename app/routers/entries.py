@@ -5,8 +5,8 @@ from datetime import date as _date
 
 from ..database import get_db
 from ..auth import get_current_user
-from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Participant
-from ..dependencies import get_flash, flash_url
+from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Participant, Heat
+from ..dependencies import get_flash, flash_url, parse_time_seconds
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
 
@@ -67,11 +67,16 @@ def manage_entries(race_id: int, class_id: int, request: Request, db: Session = 
         joinedload(Entry.result),
     ).filter(Entry.race_id == race_id, Entry.class_id == class_id).all()
 
+    from ..dependencies import get_event_group_ids
+    event_gids = get_event_group_ids([race.event_id], db)
     groups = db.query(Group).order_by(Group.name).all()
-    crews = db.query(Crew).options(joinedload(Crew.group)).order_by(Crew.name).all()
-    participants = db.query(Participant).options(
-        joinedload(Participant.group), joinedload(Participant.crew)
-    ).order_by(Participant.full_name).all()
+    crew_q = db.query(Crew).options(joinedload(Crew.group)).order_by(Crew.name)
+    part_q = db.query(Participant).options(joinedload(Participant.group), joinedload(Participant.crew)).order_by(Participant.full_name)
+    if event_gids:
+        crew_q = crew_q.filter(Crew.group_id.in_(event_gids))
+        part_q = part_q.filter(Participant.group_id.in_(event_gids))
+    crews = crew_q.all()
+    participants = part_q.all()
 
     return templates.TemplateResponse(
         "entries/manage.html",
@@ -162,6 +167,17 @@ def add_entry(
             gid = participant.group_id
             cid = participant.crew_id
 
+    bib = bib_number.strip() or None
+    if bib:
+        bib_conflict = db.query(Entry).filter(
+            Entry.race_id == race_id, Entry.class_id == class_id, Entry.bib_number == bib
+        ).first()
+        if bib_conflict:
+            return RedirectResponse(
+                flash_url(f"/races/{race_id}/classes/{class_id}/entries", f"Bib '{bib}' is already in use", "error"),
+                status_code=303,
+            )
+
     entry = Entry(
         race_id=race_id,
         class_id=class_id,
@@ -169,16 +185,13 @@ def add_entry(
         group_id=gid,
         crew_id=cid,
         participant_id=pid,
-        bib_number=bib_number.strip() or None,
+        bib_number=bib,
         registered_by=user.id,
     )
     db.add(entry)
     db.commit()
     return RedirectResponse(
-        flash_url(
-            f"/races/{race_id}/classes/{class_id}/entries",
-            "Entry added",
-        ),
+        flash_url(f"/races/{race_id}/classes/{class_id}/entries", "Entry added"),
         status_code=303,
     )
 
@@ -206,13 +219,23 @@ def manage_class(race_id: int, class_id: int, request: Request, db: Session = De
         joinedload(Entry.result),
     ).filter(Entry.race_id == race_id, Entry.class_id == class_id).order_by(Entry.bib_number).all()
 
-    groups = db.query(Group).order_by(Group.name).all()
-    participants = db.query(Participant).options(
+    # Scope pickers to groups already in this event
+    from ..dependencies import get_event_group_ids
+    event_gids = get_event_group_ids([race.event_id], db)
+    groups = db.query(Group).order_by(Group.name).all()  # full list kept for "New" tab
+    crew_q = db.query(Crew).options(joinedload(Crew.group)).order_by(Crew.name)
+    part_q = db.query(Participant).options(
         joinedload(Participant.group), joinedload(Participant.crew)
-    ).order_by(Participant.full_name).all()
+    ).order_by(Participant.full_name)
+    if event_gids:
+        crew_q = crew_q.filter(Crew.group_id.in_(event_gids))
+        part_q = part_q.filter(Participant.group_id.in_(event_gids))
+    crews = crew_q.all()
+    participants = part_q.all()
 
-    # Participants not already entered individually
     entered_pids = {e.participant_id for e in entries if e.participant_id}
+    entered_cids = {e.crew_id for e in entries if e.crew_id and e.entry_type == "crew"}
+    heats = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).order_by(Heat.heat_number).all()
 
     return templates.TemplateResponse(
         "entries/manage_class.html",
@@ -222,8 +245,11 @@ def manage_class(race_id: int, class_id: int, request: Request, db: Session = De
             "race_class": rc,
             "entries": entries,
             "groups": groups,
+            "crews": crews,
             "participants": participants,
             "entered_pids": entered_pids,
+            "entered_cids": entered_cids,
+            "heats": heats,
             **get_flash(request),
         },
     )
@@ -282,10 +308,21 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
     finish_order_raw = form.get("finish_order", "").strip()
     dnf_ids_raw = form.get("dnf_ids", "").strip()
     dns_ids_raw = form.get("dns_ids", "").strip()
+    entry_times_raw = form.get("entry_times", "").strip()
 
     finish_order = [int(x) for x in finish_order_raw.split(",") if x.strip().isdigit()]
     dnf_ids = {int(x) for x in dnf_ids_raw.split(",") if x.strip().isdigit()}
     dns_ids = {int(x) for x in dns_ids_raw.split(",") if x.strip().isdigit()}
+
+    # entry_times: "entry_id:seconds,..." — captured from live race timer
+    entry_times: dict[int, float] = {}
+    for part in entry_times_raw.split(","):
+        if ":" in part:
+            try:
+                eid_s, secs_s = part.split(":", 1)
+                entry_times[int(eid_s)] = float(secs_s)
+            except (ValueError, TypeError):
+                pass
 
     entries = db.query(Entry).filter(
         Entry.race_id == race_id,
@@ -308,6 +345,8 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
         r.dns = False
         r.dsq = False
         r.recorded_by = user.id
+        if entry_id in entry_times:
+            r.time_seconds = round(entry_times[entry_id], 2)
         place += 1
 
     for entry_id in dnf_ids:
@@ -362,8 +401,31 @@ async def quick_add_entry(
 
     form = await request.form()
     bib = form.get("bib_number", "").strip()
-    mode = form.get("mode", "existing")  # "existing" or "new"
+    mode = form.get("mode", "existing")  # "existing" | "new" | "crew"
     redirect_url = f"/races/{race_id}/classes/{class_id}/manage"
+
+    if mode == "crew":
+        crew_id_raw = form.get("crew_id", "").strip()
+        if not crew_id_raw:
+            return RedirectResponse(flash_url(redirect_url, "Select a crew", "error"), status_code=303)
+        crew = db.query(Crew).filter(Crew.id == int(crew_id_raw)).first()
+        if not crew:
+            return RedirectResponse(flash_url(redirect_url, "Crew not found", "error"), status_code=303)
+        dup = db.query(Entry).filter(
+            Entry.race_id == race_id, Entry.class_id == class_id,
+            Entry.entry_type == "crew", Entry.crew_id == crew.id,
+        ).first()
+        if dup:
+            return RedirectResponse(flash_url(redirect_url, f"{crew.name} is already entered", "error"), status_code=303)
+        if bib and db.query(Entry).filter(Entry.race_id == race_id, Entry.class_id == class_id, Entry.bib_number == bib).first():
+            return RedirectResponse(flash_url(redirect_url, f"Bib '{bib}' is already in use", "error"), status_code=303)
+        db.add(Entry(
+            race_id=race_id, class_id=class_id, entry_type="crew",
+            crew_id=crew.id, group_id=crew.group_id,
+            bib_number=bib or None, registered_by=user.id,
+        ))
+        db.commit()
+        return RedirectResponse(flash_url(redirect_url, f"{crew.name} added"), status_code=303)
 
     if mode == "new":
         full_name = form.get("full_name", "").strip()
@@ -372,34 +434,27 @@ async def quick_add_entry(
         if not full_name or not group_id_raw:
             return RedirectResponse(flash_url(redirect_url, "Name and group are required", "error"), status_code=303)
         dob = _date.fromisoformat(dob_raw) if dob_raw else None
-        p = Participant(
-            full_name=full_name,
-            group_id=int(group_id_raw),
-            date_of_birth=dob,
-        )
+        p = Participant(full_name=full_name, group_id=int(group_id_raw), date_of_birth=dob)
         db.add(p)
         db.flush()
-        pid = p.id
-        gid = int(group_id_raw)
-        cid = None
+        pid, gid, cid = p.id, int(group_id_raw), None
     else:
         pid_raw = form.get("participant_id", "").strip()
         if not pid_raw:
             return RedirectResponse(flash_url(redirect_url, "Select a participant", "error"), status_code=303)
-        pid = int(pid_raw)
-        p = db.query(Participant).filter(Participant.id == pid).first()
+        p = db.query(Participant).filter(Participant.id == int(pid_raw)).first()
         if not p:
             return RedirectResponse(flash_url(redirect_url, "Participant not found", "error"), status_code=303)
-        gid = p.group_id
-        cid = p.crew_id
+        pid, gid, cid = p.id, p.group_id, p.crew_id
 
-    # Prevent duplicate
     dup = db.query(Entry).filter(
         Entry.race_id == race_id, Entry.class_id == class_id,
         Entry.entry_type == "individual", Entry.participant_id == pid,
     ).first()
     if dup:
         return RedirectResponse(flash_url(redirect_url, f"{p.full_name} is already entered", "error"), status_code=303)
+    if bib and db.query(Entry).filter(Entry.race_id == race_id, Entry.class_id == class_id, Entry.bib_number == bib).first():
+        return RedirectResponse(flash_url(redirect_url, f"Bib '{bib}' is already in use", "error"), status_code=303)
 
     db.add(Entry(
         race_id=race_id, class_id=class_id, entry_type="individual",
@@ -429,8 +484,13 @@ async def save_results_inline(
         Entry.race_id == race_id, Entry.class_id == class_id, Entry.status != "scratched"
     ).all()
 
+    # Build bib lookup for uniqueness checking within this class
+    bib_to_entry: dict[str, int] = {}
+
     for entry in entries:
         prefix = f"entry_{entry.id}_"
+        heat_raw = form.get(f"{prefix}heat", "").strip()
+        entry.heat_id = int(heat_raw) if heat_raw else None
         bib = form.get(f"{prefix}bib", "").strip()
         place_raw = form.get(f"{prefix}place", "").strip()
         time_raw  = form.get(f"{prefix}time", "").strip()
@@ -439,21 +499,23 @@ async def save_results_inline(
         dns = form.get(f"{prefix}dns") == "on"
         dsq = form.get(f"{prefix}dsq") == "on"
         notes = form.get(f"{prefix}notes", "").strip()
+
+        # Bib uniqueness: skip if another entry already claimed this bib in this save pass
+        if bib:
+            if bib in bib_to_entry and bib_to_entry[bib] != entry.id:
+                bib = None  # silently clear duplicate; user will see blank bib
+            else:
+                bib_to_entry[bib] = entry.id
         entry.bib_number = bib or None
 
-        time_seconds = None
-        if time_raw:
-            try:
-                if ":" in time_raw:
-                    parts = time_raw.split(":")
-                    time_seconds = int(parts[0]) * 60 + float(parts[1])
-                else:
-                    time_seconds = float(time_raw)
-            except ValueError:
-                pass
-
         place = int(place_raw) if place_raw.isdigit() else None
+        time_seconds = parse_time_seconds(time_raw)
         points = float(points_raw) if points_raw else None
+
+        # Ensure DNF/DNS/DSQ are mutually exclusive and clear conflicting fields
+        if dnf or dns or dsq:
+            place = None
+            time_seconds = None
 
         r = entry.result
         if r is None:

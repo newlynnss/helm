@@ -6,7 +6,7 @@ import secrets
 
 from ..database import get_db
 from ..auth import get_current_user
-from ..models import Event, Race, RaceClass, Entry, Group, Participant
+from ..models import Event, Race, RaceClass, Entry, Group, Participant, Crew
 from ..dependencies import get_flash, flash_url
 from ..templates import templates
 
@@ -66,8 +66,12 @@ def registration_page(code: str, request: Request, db: Session = Depends(get_db)
     if not event:
         raise HTTPException(404, "Event not found or registration is closed")
 
+    # If logged-in group leader, redirect to their in-app registration form
+    current_user = get_current_user(request, db)
+    if current_user and current_user.role == "group_leader" and current_user.group_id:
+        return RedirectResponse(f"/my-group/register/{event.id}", status_code=302)
+
     groups = db.query(Group).order_by(Group.name).all()
-    # Only show races with at least one class, not cancelled
     open_races = [r for r in sorted(event.races, key=lambda r: (r.race_date or _date.min, r.sort_order))
                   if r.status != "cancelled" and r.classes]
 
@@ -75,7 +79,7 @@ def registration_page(code: str, request: Request, db: Session = Depends(get_db)
         "registration/public.html",
         {
             "request": request,
-            "current_user": get_current_user(request, db),
+            "current_user": current_user,
             "event": event,
             "groups": groups,
             "open_races": open_races,
@@ -139,15 +143,26 @@ async def submit_registration(code: str, request: Request, db: Session = Depends
     gid = int(group_id_raw)
     dob = _date.fromisoformat(dob_raw) if dob_raw else None
 
-    # Create participant
-    participant = Participant(
-        full_name=full_name,
-        email=email or None,
-        date_of_birth=dob,
-        group_id=gid,
-    )
-    db.add(participant)
-    db.flush()
+    # Re-use existing participant with same name in same group rather than creating a duplicate
+    participant = db.query(Participant).filter(
+        Participant.full_name == full_name,
+        Participant.group_id == gid,
+    ).first()
+    if participant:
+        # Update any new details supplied
+        if email:
+            participant.email = email
+        if dob and not participant.date_of_birth:
+            participant.date_of_birth = dob
+    else:
+        participant = Participant(
+            full_name=full_name,
+            email=email or None,
+            date_of_birth=dob,
+            group_id=gid,
+        )
+        db.add(participant)
+        db.flush()
 
     # Create entries for each selected class
     entered = []
@@ -155,7 +170,6 @@ async def submit_registration(code: str, request: Request, db: Session = Depends
         rc = db.query(RaceClass).filter(RaceClass.id == class_id).first()
         if not rc:
             continue
-        # Skip if already entered (shouldn't happen on public form but be safe)
         dup = db.query(Entry).filter(
             Entry.race_id == rc.race_id,
             Entry.class_id == class_id,
@@ -163,6 +177,7 @@ async def submit_registration(code: str, request: Request, db: Session = Depends
             Entry.participant_id == participant.id,
         ).first()
         if dup:
+            entered.append(rc)  # already entered — still show in confirmation
             continue
         db.add(Entry(
             race_id=rc.race_id,

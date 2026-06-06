@@ -32,7 +32,7 @@
     <div class="lg:col-span-2 space-y-3">
 
       {% if entries %}
-      <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/manage/save-results">
+      <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/manage/save-results" data-dirty-guard>
         <div class="card overflow-hidden">
 
           {# Table header #}
@@ -54,6 +54,7 @@
                 <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
                   <th class="text-left px-3 py-2 w-16">Boat #</th>
                   <th class="text-left px-3 py-2">Participant</th>
+                  {% if heats %}<th class="text-center px-2 py-2 w-24">Heat</th>{% endif %}
                   <th class="text-center px-2 py-2 w-16">Place</th>
                   <th class="text-center px-2 py-2 w-24">Time</th>
                   <th class="text-center px-2 py-2 w-16">Pts</th>
@@ -68,11 +69,29 @@
                 {% set r = entry.result %}
                 {% set scratched = entry.status == 'scratched' %}
                 <tr class="{% if scratched %}opacity-40 bg-slate-50{% else %}hover:bg-slate-50/50{% endif %} transition">
-                  <td class="px-3 py-2 font-mono text-xs text-slate-400 font-bold">{{ entry.bib_number or '—' }}</td>
+                  <td class="px-3 py-2">
+                    <input type="text" name="entry_{{ entry.id }}_bib"
+                      value="{{ entry.bib_number or '' }}"
+                      placeholder="—"
+                      class="w-14 px-1.5 py-1 border border-slate-200 rounded-lg text-center text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-navy/30">
+                  </td>
                   <td class="px-3 py-2">
                     <div class="font-medium text-slate-800 text-sm leading-tight">{{ entry.display_name }}</div>
                     <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
                   </td>
+                  {% if heats %}
+                  <td class="px-1 py-2">
+                    <select name="entry_{{ entry.id }}_heat"
+                      class="w-full px-1.5 py-1 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
+                      <option value="">—</option>
+                      {% for h in heats %}
+                      <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
+                        {{ h.name or 'Heat ' ~ h.heat_number }}
+                      </option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  {% endif %}
                   {% if not scratched %}
                   <td class="px-1 py-2">
                     <input type="number" name="entry_{{ entry.id }}_place" min="1"
@@ -122,7 +141,10 @@
             <div class="p-4 {% if scratched %}opacity-40{% endif %}">
               <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
-                  {% if entry.bib_number %}<span class="font-mono font-bold text-navy text-lg w-10">{{ entry.bib_number }}</span>{% endif %}
+                  <input type="text" name="entry_{{ entry.id }}_bib"
+                    value="{{ entry.bib_number or '' }}"
+                    placeholder="#"
+                    class="w-12 px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-mono font-bold focus:outline-none focus:ring-1 focus:ring-navy/30">
                   <div>
                     <div class="font-semibold text-slate-800 text-sm">{{ entry.display_name }}</div>
                     <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
@@ -133,6 +155,20 @@
                   <button class="text-slate-300 hover:text-red-500 text-xl leading-none">×</button>
                 </form>
               </div>
+              {% if heats %}
+              <div class="mb-2">
+                <label class="block text-xs text-slate-400 mb-1">Heat</label>
+                <select name="entry_{{ entry.id }}_heat"
+                  class="input text-sm py-2 bg-white">
+                  <option value="">— no heat —</option>
+                  {% for h in heats %}
+                  <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
+                    {{ h.name or 'Heat ' ~ h.heat_number }}
+                  </option>
+                  {% endfor %}
+                </select>
+              </div>
+              {% endif %}
               {% if not scratched %}
               <div class="grid grid-cols-3 gap-2 mb-2">
                 <div>
@@ -195,13 +231,55 @@
           <button type="button" id="tab-existing"
             onclick="switchTab('existing')"
             class="flex-1 text-xs font-semibold py-3 transition tab-btn tab-active">
-            🔍 Find Existing
+            🔍 Individual
+          </button>
+          <button type="button" id="tab-crew"
+            onclick="switchTab('crew')"
+            class="flex-1 text-xs font-semibold py-3 transition tab-btn">
+            ⛵ Crew
           </button>
           <button type="button" id="tab-new"
             onclick="switchTab('new')"
             class="flex-1 text-xs font-semibold py-3 transition tab-btn">
-            ➕ New Participant
+            ➕ New
           </button>
+        </div>
+
+        {# Crew entry #}
+        <div id="panel-crew" class="p-4 hidden">
+          <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/quick-add" class="space-y-3">
+            <input type="hidden" name="mode" value="crew">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">Filter by Group</label>
+              <select id="crew-group-filter" class="input text-sm py-2.5 bg-white" onchange="filterCrews()">
+                <option value="">— all groups —</option>
+                {% for g in groups %}
+                <option value="{{ g.id }}">{{ g.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <select name="crew_id" id="crew-select" required class="input text-sm py-2.5 bg-white">
+                <option value="">— select crew —</option>
+                {% for c in crews %}
+                <option value="{{ c.id }}"
+                  data-group="{{ c.group_id }}"
+                  {% if c.id in entered_cids %}data-entered="1"{% endif %}>
+                  {{ c.name }} — {{ c.group.name if c.group else '?' }}
+                  {% if c.id in entered_cids %} ✓{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">Boat / Bib No.</label>
+              <input type="text" name="bib_number" placeholder="optional" class="input text-sm py-2.5">
+            </div>
+            <button type="submit"
+              class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
+              Add Crew →
+            </button>
+          </form>
         </div>
 
         {# Existing participant #}
@@ -290,13 +368,23 @@
 {% block scripts %}
 <script>
 function switchTab(tab) {
-  document.getElementById('panel-existing').classList.toggle('hidden', tab !== 'existing');
-  document.getElementById('panel-new').classList.toggle('hidden', tab !== 'new');
+  ['existing', 'crew', 'new'].forEach(t => {
+    document.getElementById('panel-' + t).classList.toggle('hidden', t !== tab);
+  });
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active', 'text-navy', 'border-b-2', 'border-navy'));
-  const active = document.getElementById('tab-' + tab);
-  active.classList.add('tab-active', 'text-navy', 'border-b-2', 'border-navy');
+  document.getElementById('tab-' + tab).classList.add('tab-active', 'text-navy', 'border-b-2', 'border-navy');
 }
 switchTab('existing');
+
+function filterCrews() {
+  const gid = document.getElementById('crew-group-filter').value;
+  const sel = document.getElementById('crew-select');
+  Array.from(sel.options).forEach(opt => {
+    if (!opt.value) { opt.style.display = ''; return; }
+    opt.style.display = (!gid || opt.dataset.group === gid) ? '' : 'none';
+  });
+  sel.value = '';
+}
 
 // Live search filter for participant dropdown
 document.getElementById('p-search').addEventListener('input', function() {

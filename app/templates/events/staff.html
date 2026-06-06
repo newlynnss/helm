@@ -54,36 +54,60 @@
 
   <div class="grid sm:grid-cols-2 gap-4">
 
-    {# Create new volunteer #}
+    {# Create new account #}
     <div class="card overflow-hidden">
       <div class="px-4 py-3 border-b border-slate-100">
-        <div class="font-semibold text-sm text-slate-700">➕ Create New Volunteer</div>
+        <div class="font-semibold text-sm text-slate-700">➕ Create New Account</div>
         <div class="text-xs text-slate-400 mt-0.5">Creates an account with an access code instantly</div>
       </div>
-      <form method="post" action="/events/{{ event.id }}/staff/create-volunteer" class="p-4 space-y-3">
+      <form method="post" action="/events/{{ event.id }}/staff/create-volunteer" class="p-4 space-y-3" id="create-form">
         <div>
           <label class="block text-xs font-medium text-slate-600 mb-1">Full Name <span class="text-red-500">*</span></label>
           <input type="text" name="full_name" required class="input text-sm py-2.5" placeholder="e.g. Jane Smith">
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-600 mb-1">Event Role</label>
-          <div class="grid grid-cols-2 gap-2">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Role</label>
+          <div class="grid grid-cols-3 gap-2">
             <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-amber-400 has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50 transition">
-              <input type="radio" name="assignment_role" value="volunteer" checked class="accent-amber-600">
+              <input type="radio" name="assignment_role" value="volunteer" checked class="accent-amber-600" onchange="toggleGroupPicker(this)">
               <div>
                 <div class="text-xs font-semibold text-slate-800">Volunteer</div>
                 <div class="text-xs text-slate-400">Enter results</div>
               </div>
             </label>
             <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-blue-400 has-[:checked]:border-blue-500 has-[:checked]:bg-blue-50 transition">
-              <input type="radio" name="assignment_role" value="staff" class="accent-blue-600">
+              <input type="radio" name="assignment_role" value="staff" class="accent-blue-600" onchange="toggleGroupPicker(this)">
               <div>
                 <div class="text-xs font-semibold text-slate-800">Staff</div>
                 <div class="text-xs text-slate-400">Manage entries</div>
               </div>
             </label>
+            <label class="flex items-center gap-2 border border-slate-200 rounded-xl px-3 py-2.5 cursor-pointer hover:border-emerald-400 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 transition">
+              <input type="radio" name="assignment_role" value="group_leader" class="accent-emerald-600" onchange="toggleGroupPicker(this)">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Group Leader</div>
+                <div class="text-xs text-slate-400">Manage a group</div>
+              </div>
+            </label>
           </div>
         </div>
+
+        {# Group picker — only shown for group_leader role #}
+        <div id="group-picker" class="hidden space-y-2">
+          <label class="block text-xs font-medium text-slate-600">Link to Group</label>
+          {% if groups %}
+          <select name="group_id" class="input text-sm py-2.5 bg-white">
+            <option value="">— create new group (enter name below) —</option>
+            {% for g in groups %}
+            <option value="{{ g.id }}">{{ g.name }}</option>
+            {% endfor %}
+          </select>
+          <div class="text-xs text-slate-400 text-center">— or create a new group —</div>
+          {% endif %}
+          <input type="text" name="new_group_name" class="input text-sm py-2.5"
+            placeholder="New group name{% if groups %} (leave blank to use existing){% endif %}">
+        </div>
+
         <button type="submit"
           class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
           Create &amp; Assign →
@@ -142,9 +166,20 @@
   </div>
 
   <div class="mt-4 bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs text-blue-700">
-    <strong>Tip:</strong> When you create a new volunteer, their access code is shown in the confirmation
-    banner above — share it with them so they can sign in at <strong>/auth/join</strong>.
-    Codes can also be viewed and regenerated in <a href="/admin/users" class="underline">Admin → Users</a>.
+    <strong>Tip:</strong> Access codes are shown in the confirmation banner after creation — share them so people can sign in at <strong>/auth/join</strong>.
+    Group leaders get their own group page to manage participants and register them to races.
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleGroupPicker(radio) {
+  document.getElementById('group-picker').classList.toggle('hidden', radio.value !== 'group_leader');
+}
+// Also handle page-load state if browser restores selection
+document.querySelectorAll('input[name="assignment_role"]').forEach(r => {
+  if (r.checked) toggleGroupPicker(r);
+});
+</script>
 {% endblock %}

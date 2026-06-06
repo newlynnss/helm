@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..auth import get_current_user, hash_password
-from ..models import Event, EventAssignment, Race, User, Entry, Result, BroadcastMessage
+from ..models import Event, EventAssignment, Race, User, Entry, Result, BroadcastMessage, Crew, Participant
 from ..auth import generate_access_code
 from ..dependencies import get_flash, flash_url
 from ..templates import templates
@@ -16,6 +16,15 @@ router = APIRouter(prefix="/events", tags=["events"])
 
 def _base(request, db, **kw):
     return {"request": request, "current_user": get_current_user(request, db), **kw}
+
+
+def _notify_user(user_id: int, notif_type: str, event_name: str, message: str):
+    sse_broadcast("assignment_notification", {
+        "target_user_id": user_id,
+        "type": notif_type,
+        "event_name": event_name,
+        "message": message,
+    })
 
 
 def _can_manage_event(user: User, event: Event) -> bool:
@@ -39,14 +48,40 @@ def list_events(request: Request, db: Session = Depends(get_db)):
     if not user:
         return RedirectResponse("/auth/login", status_code=302)
 
+    from ..dependencies import get_event_group_ids, get_user_event_ids
     q = db.query(Event).options(joinedload(Event.organiser))
-    if user.role == "staff":
+    if user.role == "organiser":
+        q = q.filter(Event.id.in_(get_user_event_ids(user, db)))
+    elif user.role == "staff":
         assigned_ids = [a.event_id for a in user.event_assignments]
         q = q.filter(Event.id.in_(assigned_ids))
     elif user.role == "volunteer":
         assigned_ids = [a.event_id for a in user.event_assignments]
-        published = q.filter(Event.status.in_(["published", "active", "completed"]))
-        q = published.filter(Event.id.in_(assigned_ids))
+        q = q.filter(Event.status.in_(["published", "active", "completed"]),
+                     Event.id.in_(assigned_ids))
+    elif user.role == "group_leader":
+        # Only show published/active/completed events where this group has entries
+        all_event_ids = [e.id for e in db.query(Event.id).all()]
+        if all_event_ids and user.group_id:
+            # Find events that have entries from this group
+            from ..models import Entry, Race
+            event_ids_with_entries = db.query(Race.event_id).join(
+                Entry, Entry.race_id == Race.id
+            ).filter(
+                Entry.group_id == user.group_id
+            ).union(
+                db.query(Race.event_id).join(Entry, Entry.race_id == Race.id).join(
+                    Crew, Entry.crew_id == Crew.id
+                ).filter(Crew.group_id == user.group_id),
+                db.query(Race.event_id).join(Entry, Entry.race_id == Race.id).join(
+                    Participant, Entry.participant_id == Participant.id
+                ).filter(Participant.group_id == user.group_id),
+            ).all()
+            gl_event_ids = [row[0] for row in event_ids_with_entries]
+        else:
+            gl_event_ids = []
+        q = q.filter(Event.status.in_(["published", "active", "completed"]),
+                     Event.id.in_(gl_event_ids))
     events = q.order_by(Event.start_date.desc()).all()
 
     return templates.TemplateResponse(
@@ -200,9 +235,26 @@ def event_staff_page(event_id: int, request: Request, db: Session = Depends(get_
     if not event or not user or not _can_manage_event(user, event):
         return RedirectResponse(f"/events/{event_id}", status_code=302)
 
-    all_users = db.query(User).filter(User.is_active == True).order_by(User.full_name).all()
     assigned_ids = {a.user_id for a in event.assignments}
+    if user.role == "admin":
+        # Admin can see all active users
+        all_users = db.query(User).filter(User.is_active == True).order_by(User.full_name).all()
+    else:
+        # Organiser can only see users from their own events (not the full system)
+        from ..dependencies import get_user_event_ids
+        from ..models import EventAssignment as EA
+        organiser_event_ids = get_user_event_ids(user, db) or []
+        user_ids_in_events = {
+            row[0] for row in db.query(EA.user_id).filter(EA.event_id.in_(organiser_event_ids)).all()
+        }
+        user_ids_in_events.discard(user.id)
+        all_users = db.query(User).filter(
+            User.is_active == True, User.id.in_(user_ids_in_events)
+        ).order_by(User.full_name).all()
     available_users = [u for u in all_users if u.id not in assigned_ids]
+
+    from ..models import Group
+    groups = db.query(Group).order_by(Group.name).all()
 
     return templates.TemplateResponse(
         "events/staff.html",
@@ -210,6 +262,7 @@ def event_staff_page(event_id: int, request: Request, db: Session = Depends(get_
             **_base(request, db),
             "event": event,
             "available_users": available_users,
+            "groups": groups,
             **get_flash(request),
         },
     )
@@ -234,6 +287,11 @@ def add_staff(
     if not existing:
         db.add(EventAssignment(event_id=event_id, user_id=user_id, assignment_role=assignment_role))
         db.commit()
+        if user_id != user.id:
+            _notify_user(
+                user_id, "assigned", event.name,
+                f"You've been assigned to {event.name} as {assignment_role}."
+            )
 
     return RedirectResponse(
         flash_url(f"/events/{event_id}/staff", "User assigned"), status_code=303
@@ -246,6 +304,8 @@ def create_volunteer(
     request: Request,
     full_name: str = Form(...),
     assignment_role: str = Form("volunteer"),
+    group_id: str = Form(""),
+    new_group_name: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -266,6 +326,18 @@ def create_volunteer(
     while db.query(User).filter(User.access_code == code).first():
         code = generate_access_code()
 
+    # For group leaders, resolve or create the linked group
+    resolved_group_id = None
+    if assignment_role == "group_leader":
+        if new_group_name.strip():
+            from ..models import Group
+            grp = Group(name=new_group_name.strip())
+            db.add(grp)
+            db.flush()
+            resolved_group_id = grp.id
+        elif group_id.strip():
+            resolved_group_id = int(group_id)
+
     new_user = User(
         username=username,
         email=f"{username}@helm.local",
@@ -273,15 +345,19 @@ def create_volunteer(
         password_hash=hash_password(generate_access_code()),  # unusable password
         role=assignment_role,
         access_code=code,
+        group_id=resolved_group_id,
     )
     db.add(new_user)
     db.flush()
 
+    # Group leaders are linked to event via assignment so they appear in the staff list,
+    # but their event role is "group_leader"
     db.add(EventAssignment(event_id=event_id, user_id=new_user.id, assignment_role=assignment_role))
     db.commit()
 
+    extra = f" (group: {new_group_name.strip()})" if new_group_name.strip() else ""
     return RedirectResponse(
-        flash_url(f"/events/{event_id}/staff", f"{full_name} created — access code: {code}"),
+        flash_url(f"/events/{event_id}/staff", f"{full_name} created{extra} — access code: {code}"),
         status_code=303,
     )
 
@@ -302,8 +378,14 @@ def remove_staff(
         EventAssignment.id == assignment_id, EventAssignment.event_id == event_id
     ).first()
     if a:
+        removed_user_id = a.user_id
         db.delete(a)
         db.commit()
+        if removed_user_id != user.id:
+            _notify_user(
+                removed_user_id, "removed", event.name,
+                f"You've been removed from {event.name}."
+            )
     return RedirectResponse(
         flash_url(f"/events/{event_id}/staff", "User removed"), status_code=303
     )
@@ -316,6 +398,7 @@ def send_broadcast(
     event_id: int,
     request: Request,
     message: str = Form(...),
+    target_role: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -323,10 +406,12 @@ def send_broadcast(
     if not event or not user or not _can_manage_event(user, event):
         return RedirectResponse(f"/events/{event_id}", status_code=302)
 
+    role = target_role.strip() or None
     msg = BroadcastMessage(
         event_id=event_id,
         message=message.strip(),
         sent_by=user.id,
+        target_role=role,
     )
     db.add(msg)
     db.commit()
@@ -336,10 +421,12 @@ def send_broadcast(
         "event_name": event.name,
         "message": message.strip(),
         "from": user.full_name or user.username,
+        "target_role": role,  # None means everyone
     })
 
+    audience = f"all {role}s" if role else "all connected users"
     return RedirectResponse(
-        flash_url(f"/events/{event_id}", "Message broadcast to all connected users"),
+        flash_url(f"/events/{event_id}", f"Message sent to {audience}"),
         status_code=303,
     )
 
