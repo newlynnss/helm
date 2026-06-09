@@ -1,0 +1,277 @@
+{% extends "base.html" %}
+{% block title %}Record Results — {{ race_class.name }} · {{ race.name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-4xl mx-auto">
+
+  {# ── Header ── #}
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage"
+      class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+    <div class="flex-1 min-w-0">
+      <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-xl font-bold text-slate-800">{{ race_class.name }} — Record Results</h1>
+    </div>
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage"
+      class="text-xs border border-slate-200 text-slate-500 px-3 py-2 rounded-xl hover:bg-slate-50 transition">
+      ← Back to Entries
+    </a>
+  </div>
+
+  {# ── Race control bar ── #}
+  <div class="card p-4 mb-5 flex flex-wrap items-center gap-3">
+    <div class="flex items-center gap-3 flex-1">
+      <span class="text-3xl">
+        {% if race.status == 'active' %}🟢
+        {% elif race.status == 'completed' %}✅
+        {% elif race.status == 'cancelled' %}🚫
+        {% else %}🕐{% endif %}
+      </span>
+      <div>
+        <div class="font-bold text-slate-800">
+          {% if race.status == 'scheduled' %}Race not yet started
+          {% elif race.status == 'active' %}Race in progress
+          {% elif race.status == 'completed' %}Race complete
+          {% else %}Race {{ race.status }}{% endif %}
+        </div>
+        <div class="text-xs text-slate-400 mt-0.5">
+          {% if race.started_at %}
+            Started at {{ race.started_at.strftime('%H:%M') }}
+          {% else %}
+            Start the race to begin recording
+          {% endif %}
+          · {{ entries | selectattr('result') | list | length }} of
+            {{ entries | selectattr('status', '!=', 'scratched') | list | length }} results saved
+        </div>
+      </div>
+    </div>
+    <div class="flex gap-2 flex-shrink-0 flex-wrap">
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/tap"
+        class="text-sm bg-brass hover:bg-brass-dark text-white font-bold px-4 py-2.5 rounded-xl transition">
+        👆 Tap to Finish
+      </a>
+      {% if can_manage %}
+      {% if race.status == 'scheduled' %}
+      <form method="post" action="/races/{{ race.id }}/start">
+        <button type="submit"
+          class="text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl transition">
+          🚦 Start Race
+        </button>
+      </form>
+      {% elif race.status == 'active' %}
+      <form method="post" action="/races/{{ race.id }}/complete">
+        <button type="submit"
+          class="text-sm bg-slate-700 hover:bg-slate-800 text-white font-semibold px-4 py-2.5 rounded-xl transition">
+          ✅ Mark Complete
+        </button>
+      </form>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if entries %}
+
+  {# ── Results form ── #}
+  <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/manage/save-results"
+        data-dirty-guard>
+
+    {# Save button — top #}
+    <div class="flex items-center justify-between mb-3">
+      <div class="text-xs text-slate-400">
+        Edit inline — Place, Time, or tick DNF/DNS/DSQ. Click Save when done.
+      </div>
+      <button type="submit"
+        class="bg-navy hover:bg-navy-600 text-white font-bold px-6 py-2.5 rounded-xl transition text-sm">
+        💾 Save Results
+      </button>
+    </div>
+
+    <div class="card overflow-hidden">
+
+      {# Desktop table #}
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
+              <th class="text-left px-3 py-2.5 w-16">Bib</th>
+              <th class="text-left px-3 py-2.5">Name / Entry</th>
+              {% if heats %}<th class="text-center px-2 py-2.5 w-24">Heat</th>{% endif %}
+              <th class="text-center px-2 py-2.5 w-20">
+                <span class="text-emerald-600">Place</span>
+              </th>
+              <th class="text-center px-2 py-2.5 w-28">
+                <span class="text-blue-600">Time</span>
+              </th>
+              <th class="text-center px-2 py-2.5 w-16">Pts</th>
+              <th class="text-center px-1 py-2.5 w-12 text-red-500 font-bold">DNF</th>
+              <th class="text-center px-1 py-2.5 w-12 text-orange-500 font-bold">DNS</th>
+              <th class="text-center px-1 py-2.5 w-12 text-yellow-500 font-bold">DSQ</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-50">
+            {% set _bibbed = entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+            {% set _unbibbed = entries | rejectattr('bib_number') | list %}
+            {% for entry in _bibbed + _unbibbed %}
+            {% set r = entry.result %}
+            {% set scratched = entry.status == 'scratched' %}
+            <tr class="{% if scratched %}opacity-30 bg-slate-50
+              {% elif r and (r.place or r.dnf or r.dns or r.dsq) %}bg-emerald-50/30
+              {% else %}hover:bg-slate-50/50{% endif %} transition">
+              <td class="px-3 py-2.5 font-mono font-bold text-slate-500 text-sm">
+                {{ entry.bib_number or '—' }}
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="font-medium text-slate-800 leading-tight">{{ entry.display_name }}</div>
+                <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+              </td>
+              {% if heats %}
+              <td class="px-1 py-2.5">
+                <select name="entry_{{ entry.id }}_heat"
+                  class="w-full px-1.5 py-1 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
+                  <option value="">—</option>
+                  {% for h in heats %}
+                  <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
+                    {{ h.name or 'Heat ' ~ h.heat_number }}
+                  </option>
+                  {% endfor %}
+                </select>
+              </td>
+              {% endif %}
+              {% if not scratched %}
+              <td class="px-1 py-2.5">
+                <input type="number" name="entry_{{ entry.id }}_place" min="1"
+                  value="{{ r.place if r and r.place else '' }}"
+                  class="w-full px-1.5 py-1.5 border-2 border-emerald-200 rounded-lg text-center text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400">
+              </td>
+              <td class="px-1 py-2.5">
+                <input type="text" name="entry_{{ entry.id }}_time"
+                  value="{{ r.time_display if r and r.time_seconds else '' }}"
+                  placeholder="1:23.45"
+                  class="w-full px-1.5 py-1.5 border-2 border-blue-200 rounded-lg text-center text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-400">
+              </td>
+              <td class="px-1 py-2.5">
+                <input type="number" name="entry_{{ entry.id }}_points" step="0.1" min="0"
+                  value="{{ r.points if r and r.points else '' }}"
+                  class="w-full px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-navy/30">
+              </td>
+              <td class="px-1 py-2.5 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dnf"
+                  {% if r and r.dnf %}checked{% endif %}
+                  class="w-5 h-5 accent-red-500 cursor-pointer">
+              </td>
+              <td class="px-1 py-2.5 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dns"
+                  {% if r and r.dns %}checked{% endif %}
+                  class="w-5 h-5 accent-orange-500 cursor-pointer">
+              </td>
+              <td class="px-1 py-2.5 text-center">
+                <input type="checkbox" name="entry_{{ entry.id }}_dsq"
+                  {% if r and r.dsq %}checked{% endif %}
+                  class="w-5 h-5 accent-yellow-500 cursor-pointer">
+              </td>
+              {% else %}
+              <td colspan="6" class="px-3 py-2.5 text-xs text-slate-300 italic">scratched — excluded</td>
+              {% endif %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {# Mobile cards #}
+      <div class="md:hidden divide-y divide-slate-100">
+        {% set _bibbed = entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+        {% set _unbibbed = entries | rejectattr('bib_number') | list %}
+        {% for entry in _bibbed + _unbibbed %}
+        {% set r = entry.result %}
+        {% set scratched = entry.status == 'scratched' %}
+        <div class="p-4 {% if scratched %}opacity-30{% elif r and (r.place or r.dnf or r.dns or r.dsq) %}bg-emerald-50/30{% endif %}">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="font-mono font-bold text-slate-400 w-10">{{ entry.bib_number or '—' }}</span>
+            <div class="flex-1">
+              <div class="font-semibold text-slate-800">{{ entry.display_name }}</div>
+              <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+            </div>
+            {% if r and (r.place or r.dnf or r.dns or r.dsq) %}
+            <span class="text-xs font-bold px-2 py-0.5 rounded-full
+              {% if r.dnf or r.dns or r.dsq %}bg-red-100 text-red-600{% else %}bg-emerald-100 text-emerald-700{% endif %}">
+              {{ r.status_label }}
+            </span>
+            {% endif %}
+          </div>
+          {% if heats %}
+          <div class="mb-3">
+            <label class="block text-xs text-slate-400 mb-1">Heat</label>
+            <select name="entry_{{ entry.id }}_heat" class="input text-sm py-2 bg-white">
+              <option value="">—</option>
+              {% for h in heats %}
+              <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
+                {{ h.name or 'Heat ' ~ h.heat_number }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          {% if not scratched %}
+          <div class="grid grid-cols-3 gap-2 mb-3">
+            <div>
+              <label class="block text-xs font-semibold text-emerald-600 mb-1">Place</label>
+              <input type="number" name="entry_{{ entry.id }}_place" min="1"
+                value="{{ r.place if r and r.place else '' }}"
+                class="w-full px-2 py-2 border-2 border-emerald-200 rounded-lg text-center text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-400">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-blue-600 mb-1">Time</label>
+              <input type="text" name="entry_{{ entry.id }}_time"
+                value="{{ r.time_display if r and r.time_seconds else '' }}"
+                placeholder="1:23.45"
+                class="w-full px-2 py-2 border-2 border-blue-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-400">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-500 mb-1">Points</label>
+              <input type="number" name="entry_{{ entry.id }}_points" step="0.1"
+                value="{{ r.points if r and r.points else '' }}"
+                class="w-full px-2 py-2 border border-slate-200 rounded-lg text-center text-sm focus:outline-none">
+            </div>
+          </div>
+          <div class="flex gap-6">
+            {% for flag, label, color in [('dnf','DNF','red'),('dns','DNS','orange'),('dsq','DSQ','yellow')] %}
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" name="entry_{{ entry.id }}_{{ flag }}"
+                {% if r and r[flag] %}checked{% endif %}
+                class="w-5 h-5 accent-{{ color }}-500">
+              <span class="text-sm font-bold text-{{ color }}-600">{{ label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    {# Save button — bottom #}
+    <div class="mt-4">
+      <button type="submit"
+        class="w-full bg-navy hover:bg-navy-600 text-white font-bold py-4 rounded-xl transition text-base">
+        💾 Save Results
+      </button>
+      <p class="text-xs text-slate-400 text-center mt-2">
+        Results are saved to the database immediately. They appear on the public event page and leaderboard.
+      </p>
+    </div>
+
+  </form>
+
+  {% else %}
+  <div class="card p-12 text-center border-dashed">
+    <div class="text-4xl mb-3">🚣</div>
+    <p class="text-slate-500 font-medium mb-1">No entries in this class yet</p>
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage"
+      class="text-sm text-navy underline">← Add entries first</a>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

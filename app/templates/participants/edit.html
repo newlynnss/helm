@@ -58,7 +58,7 @@
     </form>
   </div>
 
-  {% if current_user.role in ['admin', 'organiser', 'staff'] %}
+  {% if current_user and current_user.role in ['admin', 'organiser', 'event_manager'] %}
   <div class="mt-4 card p-4 border-red-100">
     <div class="text-xs font-semibold text-red-600 mb-2">Danger Zone</div>
     <form method="post" action="/participants/{{ p.id }}/delete"

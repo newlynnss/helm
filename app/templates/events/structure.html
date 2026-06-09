@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}Event Structure — {{ event.name }} — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-4xl mx-auto space-y-5">
+
+  {# Header #}
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <a href="/events/{{ event.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+      <div>
+        <h1 class="text-xl font-bold text-slate-800">Event Structure</h1>
+        <p class="text-sm text-slate-400">{{ event.name }}</p>
+      </div>
+    </div>
+    <form method="post" action="/events/{{ event.id }}/structure/toggle">
+      <button type="submit" class="text-sm px-4 py-2 rounded-xl border transition
+        {% if event.structure_enabled %}bg-navy text-white border-navy hover:bg-navy-700
+        {% else %}bg-white text-slate-600 border-slate-200 hover:border-navy{% endif %}">
+        {% if event.structure_enabled %}✅ Structure On{% else %}⬜ Structure Off{% endif %}
+      </button>
+    </form>
+  </div>
+
+  {# Flash messages #}
+  {% if flash_message %}
+  <div class="rounded-xl px-4 py-3 text-sm font-medium
+    {% if flash_type == 'error' %}bg-red-50 text-red-700 border border-red-200
+    {% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+    {{ flash_message }}
+  </div>
+  {% endif %}
+
+  {% if not event.structure_enabled %}
+  <div class="card p-6 text-center text-slate-400">
+    <div class="text-3xl mb-2">📅</div>
+    <p class="text-sm font-medium text-slate-600 mb-1">Event structure is currently disabled</p>
+    <p class="text-xs">Enable it above to define days, slots and locations for scheduling races.</p>
+  </div>
+  {% endif %}
+
+  {# Add slot form #}
+  {% if event.structure_enabled %}
+  <div class="card p-5">
+    <h2 class="font-semibold text-slate-700 mb-4 text-sm">Add Slot</h2>
+    <form method="post" action="/events/{{ event.id }}/structure/slots/add"
+          class="grid sm:grid-cols-2 md:grid-cols-3 gap-3 items-end">
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Day *</label>
+        <input type="number" name="day" min="1" max="30" required value="1" class="input">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Slot Number *</label>
+        <input type="number" name="slot_number" min="1" max="99" required value="{{ (event.slots | length) + 1 }}" class="input">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Slot Name <span class="text-slate-400 font-normal">(optional)</span></label>
+        <input type="text" name="slot_name" placeholder="e.g. Morning Sprint" class="input">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Est. Start Time</label>
+        <input type="time" name="estimated_start" class="input">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-slate-600 mb-1">Location</label>
+        <input type="text" name="location" placeholder="e.g. Main Buoy" class="input">
+      </div>
+      <div class="flex items-end">
+        <button type="submit" class="btn-primary text-sm py-2.5 px-5 w-full">Add Slot</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  {# Slots + assigned races #}
+  {% if event.structure_enabled %}
+  {% if event.slots %}
+  <div class="space-y-4">
+    {% set ns = namespace(current_day=0) %}
+    {% for slot in event.slots %}
+    {% if slot.day != ns.current_day %}
+    {% set ns.current_day = slot.day %}
+    <div class="text-xs font-bold text-slate-500 uppercase tracking-wider mt-2 px-1">Day {{ slot.day }}</div>
+    {% endif %}
+
+    <div class="card overflow-hidden">
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="text-sm font-bold text-slate-700">Slot {{ slot.slot_number }}</span>
+          {% if slot.slot_name %}
+          <span class="text-sm text-slate-600">{{ slot.slot_name }}</span>
+          {% endif %}
+          {% if slot.estimated_start %}
+          <span class="text-xs text-slate-400">🕐 {{ slot.estimated_start }}</span>
+          {% endif %}
+          {% if slot.location %}
+          <span class="text-xs text-slate-400">📍 {{ slot.location }}</span>
+          {% endif %}
+        </div>
+        <div class="flex gap-2">
+          <button onclick="toggleSection('edit-slot-{{ slot.id }}')"
+            class="text-xs text-slate-400 hover:text-navy px-2 py-1 rounded transition">Edit</button>
+          <form method="post" action="/events/{{ event.id }}/structure/slots/{{ slot.id }}/delete"
+                onsubmit="return confirm('Delete slot {{ slot.short_label }}? Races will be unassigned.')">
+            <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1">Delete</button>
+          </form>
+        </div>
+      </div>
+
+      {# Edit slot form (hidden) #}
+      <div id="edit-slot-{{ slot.id }}" class="hidden px-5 py-4 bg-amber-50 border-b border-amber-100">
+        <form method="post" action="/events/{{ event.id }}/structure/slots/{{ slot.id }}/edit"
+              class="grid sm:grid-cols-2 md:grid-cols-3 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Day</label>
+            <input type="number" name="day" min="1" max="30" required value="{{ slot.day }}" class="input">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Slot Number</label>
+            <input type="number" name="slot_number" min="1" max="99" required value="{{ slot.slot_number }}" class="input">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Slot Name</label>
+            <input type="text" name="slot_name" value="{{ slot.slot_name or '' }}" class="input">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Est. Start</label>
+            <input type="time" name="estimated_start" value="{{ slot.estimated_start or '' }}" class="input">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Location</label>
+            <input type="text" name="location" value="{{ slot.location or '' }}" class="input">
+          </div>
+          <div class="flex gap-2 items-end">
+            <button type="submit" class="btn-primary text-sm py-2.5 px-4 flex-1">Save</button>
+            <button type="button" onclick="toggleSection('edit-slot-{{ slot.id }}')"
+              class="text-sm py-2.5 px-3 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition">✕</button>
+          </div>
+        </form>
+      </div>
+
+      {# Assigned races #}
+      <div class="divide-y divide-slate-50">
+        {% if slot.races %}
+        {% for race in slot.races | sort(attribute='sort_order') %}
+        <div class="px-5 py-2.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm">{{ '🚣' if race.activity_type == 'race' else '🏕️' }}</span>
+            <span class="text-sm text-slate-700 font-medium">{{ race.name }}</span>
+            {% if race.location %}
+            <span class="text-xs text-slate-400">📍 {{ race.location }}</span>
+            {% endif %}
+            <span class="text-xs px-2 py-0.5 rounded-full
+              {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+              {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+              {% elif race.status == 'cancelled' %}bg-red-100 text-red-500
+              {% else %}bg-amber-100 text-amber-700{% endif %}">{{ race.status }}</span>
+          </div>
+          <form method="post" action="/events/{{ event.id }}/structure/races/{{ race.id }}/unassign">
+            <button type="submit" class="text-xs text-slate-400 hover:text-red-500 px-2 py-1 transition">Unassign</button>
+          </form>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="px-5 py-2 text-xs text-slate-300 italic">No races assigned</div>
+        {% endif %}
+
+        {# Assign a race to this slot #}
+        {% if unassigned_races %}
+        <div class="px-5 py-3 bg-slate-50/50">
+          <form method="post" action="/events/{{ event.id }}/structure/slots/{{ slot.id }}/assign-race"
+                class="flex gap-2 items-center">
+            <select name="race_id" class="input text-xs py-1.5 flex-1">
+              <option value="">Assign race to this slot…</option>
+              {% for race in unassigned_races %}
+              <option value="{{ race.id }}">{{ race.name }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn-primary text-xs py-1.5 px-3">Assign</button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card p-8 text-center text-slate-400">
+    <div class="text-3xl mb-2">📋</div>
+    <p class="text-sm">No slots defined yet. Add your first slot above.</p>
+  </div>
+  {% endif %}
+
+  {# Unassigned races #}
+  {% if unassigned_races %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3 border-b border-slate-100 bg-amber-50">
+      <h3 class="font-semibold text-amber-800 text-sm">⚠️ Unassigned Races ({{ unassigned_races | length }})</h3>
+    </div>
+    <div class="divide-y divide-slate-50">
+      {% for race in unassigned_races %}
+      <div class="px-5 py-2.5 flex items-center gap-2">
+        <span class="text-sm">{{ '🚣' if race.activity_type == 'race' else '🏕️' }}</span>
+        <span class="text-sm text-slate-600">{{ race.name }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% endif %}
+
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function toggleSection(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('hidden');
+}
+</script>
+{% endblock %}

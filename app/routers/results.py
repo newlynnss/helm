@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session, joinedload
 from collections import defaultdict
 
 from ..database import get_db
-from ..auth import get_current_user
-from ..models import Event, Race, RaceClass, Entry, Result, Crew, Participant, Group
+from ..auth import get_current_user, get_session_context
+from ..models import Event, Race, RaceClass, Entry, Result, Crew, Scout, Group
 from ..dependencies import get_flash, flash_url, parse_time_seconds
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
@@ -16,7 +16,7 @@ router = APIRouter(tags=["results"])
 
 
 def _base(request, db, **kw):
-    return {"request": request, "current_user": get_current_user(request, db), **kw}
+    return {"request": request, **get_session_context(request, db), **kw}
 
 
 def _can_enter_results(user, event):
@@ -43,8 +43,8 @@ def race_results(race_id: int, request: Request, db: Session = Depends(get_db)):
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.crew),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.crew_memberships),
     ).filter(Race.id == race_id).first()
     if not race:
         raise HTTPException(404, "Race not found")
@@ -96,8 +96,8 @@ def enter_results_page(
     entries = db.query(Entry).options(
         joinedload(Entry.group),
         joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Entry.participant).joinedload(Participant.group),
-        joinedload(Entry.participant).joinedload(Participant.crew),
+        joinedload(Entry.scout).joinedload(Scout.group),
+        joinedload(Entry.scout).joinedload(Scout.crew_memberships),
         joinedload(Entry.result),
     ).filter(
         Entry.race_id == race_id,
@@ -212,7 +212,7 @@ def event_results(event_id: int, request: Request, db: Session = Depends(get_db)
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Event.id == event_id).first()
     if not event:
         raise HTTPException(404)
@@ -267,7 +267,7 @@ def export_race_csv(race_id: int, request: Request, db: Session = Depends(get_db
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Race.id == race_id).first()
     if not race:
         raise HTTPException(404)
@@ -310,7 +310,7 @@ def export_race_pdf(race_id: int, request: Request, db: Session = Depends(get_db
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Race.id == race_id).first()
     if not race:
         raise HTTPException(404)
@@ -334,7 +334,7 @@ def export_startlist_pdf(race_id: int, request: Request, db: Session = Depends(g
         joinedload(Race.event),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Race.id == race_id).first()
     if not race:
         raise HTTPException(404)
@@ -358,7 +358,7 @@ def export_event_pdf(event_id: int, request: Request, db: Session = Depends(get_
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Event.id == event_id).first()
     if not event:
         raise HTTPException(404)
@@ -382,7 +382,7 @@ def export_event_csv(event_id: int, request: Request, db: Session = Depends(get_
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
     ).filter(Event.id == event_id).first()
     if not event:
         raise HTTPException(404)

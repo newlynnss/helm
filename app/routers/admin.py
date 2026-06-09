@@ -3,7 +3,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..auth import get_current_user, hash_password, generate_access_code
+from ..auth import get_current_user, hash_password, generate_access_code, get_session_context
 from ..models import User, Event, Group, Entry, Result
 from ..dependencies import get_flash, flash_url
 from ..templates import templates
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 def _base(request, db, **kw):
-    return {"request": request, "current_user": get_current_user(request, db), **kw}
+    return {"request": request, **get_session_context(request, db), **kw}
 
 
 def _require_admin(request, db):
@@ -39,12 +39,12 @@ def admin_home(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/users", response_class=HTMLResponse)
 def users_page(request: Request, db: Session = Depends(get_db)):
-    _require_admin(request, db)
+    _require_admin(request, db)  # admin only
+    user = get_current_user(request, db)
     users = db.query(User).order_by(User.full_name).all()
-    groups = db.query(Group).order_by(Group.name).all()
     return templates.TemplateResponse(
         "admin/users.html",
-        {**_base(request, db), "users": users, "groups": groups, **get_flash(request)},
+        {**_base(request, db), "users": users, **get_flash(request)},
     )
 
 
@@ -55,7 +55,7 @@ def create_user(
     email: str = Form(...),
     full_name: str = Form(""),
     password: str = Form(...),
-    role: str = Form("volunteer"),
+    role: str = Form("race_marshal"),
     db: Session = Depends(get_db),
 ):
     _require_admin(request, db)
@@ -86,6 +86,8 @@ def update_role(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(404)
+    if role not in ("admin", "organiser", "event_manager", "race_marshal"):
+        raise HTTPException(400, "Invalid role")
     u.role = role
     db.commit()
     return RedirectResponse(flash_url("/admin/users", f"Role updated for {u.username}"), status_code=303)
@@ -100,9 +102,7 @@ def toggle_user(user_id: int, request: Request, db: Session = Depends(get_db)):
     u.is_active = not u.is_active
     db.commit()
     state = "enabled" if u.is_active else "disabled"
-    return RedirectResponse(
-        flash_url("/admin/users", f"User {u.username} {state}"), status_code=303
-    )
+    return RedirectResponse(flash_url("/admin/users", f"User {u.username} {state}"), status_code=303)
 
 
 @router.post("/users/{user_id}/reset-password")
@@ -123,9 +123,7 @@ def reset_password(
         )
     u.password_hash = hash_password(new_password)
     db.commit()
-    return RedirectResponse(
-        flash_url("/admin/users", f"Password reset for {u.username}"), status_code=303
-    )
+    return RedirectResponse(flash_url("/admin/users", f"Password reset for {u.username}"), status_code=303)
 
 
 @router.post("/users/{user_id}/generate-code")
@@ -134,12 +132,8 @@ def generate_code(user_id: int, request: Request, db: Session = Depends(get_db))
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(404)
-    # Keep generating until we find a unique code
-    for _ in range(20):
-        code = generate_access_code()
-        if not db.query(User).filter(User.access_code == code).first():
-            u.access_code = code
-            break
+    code = generate_access_code(db)
+    u.access_code = code
     db.commit()
     return RedirectResponse(
         flash_url("/admin/users", f"Access code for {u.username}: {u.access_code}"),
@@ -157,22 +151,4 @@ def clear_code(user_id: int, request: Request, db: Session = Depends(get_db)):
     db.commit()
     return RedirectResponse(
         flash_url("/admin/users", f"Access code removed for {u.username}"), status_code=303
-    )
-
-
-@router.post("/users/{user_id}/set-group")
-def set_group(
-    user_id: int,
-    request: Request,
-    group_id: str = Form(""),
-    db: Session = Depends(get_db),
-):
-    _require_admin(request, db)
-    u = db.query(User).filter(User.id == user_id).first()
-    if not u:
-        raise HTTPException(404)
-    u.group_id = int(group_id) if group_id.strip() else None
-    db.commit()
-    return RedirectResponse(
-        flash_url("/admin/users", f"Group updated for {u.username}"), status_code=303
     )

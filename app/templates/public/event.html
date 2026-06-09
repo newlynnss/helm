@@ -44,8 +44,8 @@
         <span>📅
           {{ event.start_date.strftime('%d %b') }}{% if event.end_date != event.start_date %} – {{ event.end_date.strftime('%d %b %Y') }}{% else %} {{ event.start_date.strftime('%Y') }}{% endif %}
         </span>
-        {% if event.registration_code %}
-        <span>🔑 {{ event.registration_code }}</span>
+        {% if event.event_code %}
+        <span>🔑 {{ event.event_code }}</span>
         {% endif %}
       </div>
       {% if event.description %}

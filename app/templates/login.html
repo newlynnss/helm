@@ -2,71 +2,137 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0c1b33">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/static/manifest.json">
   <title>Sign In — Helm</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33',600:'#0a1729'},brass:{DEFAULT:'#c8982a'}}}}}</script>
+  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33',600:'#0a1729'},brass:{DEFAULT:'#c8982a',dark:'#9a7220'}}}}}</script>
+  <style>
+    .inp { display:block; width:100%; padding:.75rem 1rem; border:1px solid #cbd5e1; border-radius:.75rem;
+           font-size:.875rem; background:#fff; color:#1e293b; outline:none;
+           transition:border-color .15s, box-shadow .15s; }
+    .inp:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,.15); }
+    .inp.upper { text-transform:uppercase; letter-spacing:.05em; }
+  </style>
 </head>
 <body class="min-h-screen bg-gradient-to-br from-[#0c1b33] via-[#1a3250] to-[#0c2a40] flex items-center justify-center p-4">
-  <div class="w-full max-w-sm">
+<div class="w-full max-w-sm">
 
-    {# Logo #}
-    <div class="text-center mb-8">
-      <div class="text-6xl mb-3">⚓</div>
-      <h1 class="text-3xl font-bold text-white tracking-wide">Helm</h1>
-      <p class="text-[#c8982a] text-sm mt-1 tracking-wider uppercase">Sea Scout Event Manager</p>
+  {# Brand #}
+  <div class="text-center mb-7">
+    <div class="text-6xl mb-3">⚓</div>
+    <h1 class="text-3xl font-bold text-white tracking-wide">Helm</h1>
+    <p class="text-brass text-sm mt-1 tracking-wider uppercase">Sea Scout Event Manager</p>
+  </div>
+
+  {% if msg %}
+  <div class="mb-4 px-4 py-3 rounded-xl text-sm
+    {% if msg_type == 'error' %}bg-red-500/20 text-red-200 border border-red-500/30
+    {% else %}bg-emerald-500/20 text-emerald-200 border border-emerald-500/30{% endif %}">
+    {{ msg }}
+  </div>
+  {% endif %}
+
+  {# ── PRIMARY: Code Login ── #}
+  <div class="bg-white rounded-2xl shadow-2xl p-6 mb-4">
+    <div class="flex items-center gap-2 mb-4">
+      <span class="text-xl">🔑</span>
+      <h2 class="font-bold text-slate-800 text-base">Sign In with Event Code</h2>
     </div>
+    <p class="text-xs text-slate-500 mb-4">
+      For <strong>Event Managers</strong> and <strong>Race Marshals</strong> — use the codes from your organiser.
+    </p>
+    <form method="post" action="/auth/code-login" class="space-y-3" id="code-form">
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Event Code</label>
+        <input name="event_code" type="text" required
+               placeholder="e.g. REGATTA25"
+               class="inp upper" autocomplete="off" autocapitalize="characters">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Your Access Code</label>
+        <input name="access_code" type="text" required
+               placeholder="e.g. ABC-XYZ"
+               class="inp upper" autocomplete="off" autocapitalize="characters">
+      </div>
+      <button type="submit"
+        class="w-full bg-brass hover:bg-brass-dark text-white font-bold py-3.5 rounded-xl transition active:scale-95">
+        Sign In →
+      </button>
+    </form>
+  </div>
 
-    {% if msg %}
-    <div class="mb-4 px-4 py-3 rounded-xl text-sm
-      {% if msg_type == 'error' %}bg-red-500/20 text-red-200 border border-red-500/30
-      {% else %}bg-blue-500/20 text-blue-200 border border-blue-500/30{% endif %}">
-      {{ msg }}
+  {# ── SECONDARY: Group Leader ── #}
+  <a href="/auth/join"
+    class="flex items-center gap-3 bg-white/10 hover:bg-white/15 border border-white/20 rounded-2xl p-4 mb-3 transition group">
+    <span class="text-2xl">⛵</span>
+    <div class="flex-1">
+      <div class="text-white font-semibold text-sm">Group Leader</div>
+      <div class="text-white/60 text-xs">Sign in or register with your group code</div>
     </div>
-    {% endif %}
+    <span class="text-white/40 group-hover:text-white/70 transition">→</span>
+  </a>
 
-    {# Login form #}
-    <div class="bg-white rounded-2xl shadow-2xl p-6 mb-4">
-      <h2 class="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-4">Staff / Organiser Sign In</h2>
-      <form method="post" action="/auth/login" class="space-y-4">
+  {# ── TERTIARY: Organiser / Admin (collapsed) ── #}
+  <div class="bg-white/5 border border-white/10 rounded-2xl overflow-hidden mb-3">
+    <button onclick="toggleOrgLogin()" type="button"
+      class="w-full flex items-center gap-3 p-4 text-left text-white/60 hover:text-white/80 transition"
+      id="org-toggle">
+      <span class="text-lg">🔐</span>
+      <div class="flex-1">
+        <div class="text-sm font-medium">Organiser / Admin</div>
+        <div class="text-xs text-white/40">Username &amp; password login</div>
+      </div>
+      <span id="org-arrow" class="text-white/40 transition-transform duration-200">▾</span>
+    </button>
+    <div id="org-panel" class="hidden px-4 pb-4">
+      <form method="post" action="/auth/login" class="space-y-3">
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1.5">Username or Email</label>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Username or Email</label>
           <input type="text" name="username" required autocomplete="username"
-            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
-            placeholder="Enter your username or email">
+            class="inp" placeholder="Enter your username or email">
         </div>
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Password</label>
           <input type="password" name="password" required autocomplete="current-password"
-            class="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#0c1b33]/30 focus:border-[#0c1b33] transition"
-            placeholder="••••••••">
+            class="inp" placeholder="••••••••">
         </div>
         <button type="submit"
-          class="w-full bg-[#0c1b33] hover:bg-[#0a1729] text-white font-semibold py-3.5 px-4 rounded-xl transition active:scale-95 text-sm">
+          class="w-full bg-navy hover:bg-navy-600 text-white font-semibold py-3 rounded-xl transition active:scale-95 text-sm">
           Sign In →
         </button>
       </form>
-    </div>
-
-    {# Access code option #}
-    <div class="bg-[#c8982a]/10 border border-[#c8982a]/30 rounded-2xl p-5 text-center">
-      <div class="text-2xl mb-2">🔑</div>
-      <p class="text-white/80 text-sm mb-3">
-        <strong class="text-white">Volunteer or Group Leader?</strong><br>
-        Use your access code — no password needed.
+      <p class="text-center mt-3">
+        <a href="/auth/register" class="text-white/40 hover:text-white/70 text-xs transition underline">
+          New organiser? Register →
+        </a>
       </p>
-      <a href="/auth/join"
-        class="inline-block bg-[#c8982a] hover:bg-[#9a7220] text-white font-semibold py-3 px-6 rounded-xl transition active:scale-95 text-sm">
-        Enter Access Code
-      </a>
     </div>
-
-    <p class="text-center text-white/40 text-xs mt-6">
-      Need an account? <a href="/auth/register" class="text-white/70 hover:text-white underline">Register here</a>
-    </p>
   </div>
+
+</div>
+
+<script>
+  // Uppercase inputs
+  document.querySelectorAll('input.upper').forEach(el => {
+    el.addEventListener('input', () => { el.value = el.value.toUpperCase(); });
+  });
+
+  function toggleOrgLogin() {
+    const panel = document.getElementById('org-panel');
+    const arrow = document.getElementById('org-arrow');
+    const open = !panel.classList.contains('hidden');
+    panel.classList.toggle('hidden');
+    arrow.style.transform = open ? '' : 'rotate(180deg)';
+  }
+
+  // If we arrived here after a failed password login (msg present), auto-open org panel
+  {% if msg and msg_type == 'error' %}
+  // Only auto-open if it looks like an org login error (no event_code param)
+  if (!window.location.search.includes('code')) toggleOrgLogin();
+  {% endif %}
+</script>
 </body>
 </html>

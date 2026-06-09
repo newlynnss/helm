@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..auth import get_current_user
+from ..auth import get_current_user, get_session_context
 from ..models import Event, Race, RaceClass, Entry, Result, RaceAssignment, EventAssignment, User, Heat
 from ..dependencies import get_flash, flash_url
 from ..templates import templates
@@ -14,14 +14,13 @@ router = APIRouter(tags=["races"])
 
 
 def _base(request, db, **kw):
-    return {"request": request, "current_user": get_current_user(request, db), **kw}
+    return {"request": request, **get_session_context(request, db), **kw}
 
 
 def _notify_user(user_id: int, notif_type: str, event_name: str, message: str):
-    """Send a personal assignment notification to a specific connected user."""
     sse_broadcast("assignment_notification", {
         "target_user_id": user_id,
-        "type": notif_type,       # "assigned" | "removed" | "updated"
+        "type": notif_type,
         "event_name": event_name,
         "message": message,
     })
@@ -35,7 +34,7 @@ def _can_manage(user, event):
     if user.role == "organiser" and event.organiser_id == user.id:
         return True
     for a in event.assignments:
-        if a.user_id == user.id and a.assignment_role == "staff":
+        if a.user_id == user.id and a.assignment_role == "event_manager":
             return True
     return False
 
@@ -43,11 +42,15 @@ def _can_manage(user, event):
 @router.get("/events/{event_id}/races/create", response_class=HTMLResponse)
 def create_race_page(event_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
-    event = db.query(Event).options(joinedload(Event.assignments)).filter(Event.id == event_id).first()
+    event = db.query(Event).options(
+        joinedload(Event.assignments),
+        joinedload(Event.slots),
+    ).filter(Event.id == event_id).first()
     if not event or not _can_manage(user, event):
         return RedirectResponse(f"/events/{event_id}", status_code=302)
+    slots = sorted(event.slots, key=lambda s: (s.day, s.slot_number))
     return templates.TemplateResponse(
-        "races/create.html", {**_base(request, db), "event": event, **get_flash(request)}
+        "races/create.html", {**_base(request, db), "event": event, "slots": slots, **get_flash(request)}
     )
 
 
@@ -59,7 +62,8 @@ def create_race(
     description: str = Form(""),
     race_date: str = Form(""),
     race_time: str = Form(""),
-    session_label: str = Form(""),
+    slot_id: str = Form(""),
+    location: str = Form(""),
     activity_type: str = Form("race"),
     db: Session = Depends(get_db),
 ):
@@ -76,7 +80,8 @@ def create_race(
         description=description,
         race_date=rd,
         race_time=race_time or None,
-        session_label=session_label.strip() or None,
+        slot_id=int(slot_id) if slot_id.strip() else None,
+        location=location.strip() or None,
         activity_type=activity_type,
         sort_order=count,
     )
@@ -96,26 +101,45 @@ def race_detail(race_id: int, request: Request, db: Session = Depends(get_db)):
 
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments).joinedload(EventAssignment.user),
+        joinedload(Race.event).joinedload(Event.slots),
+        joinedload(Race.slot),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew),
-        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant),
-        joinedload(Race.volunteer_assignments).joinedload(RaceAssignment.user),
+        joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout),
+        joinedload(Race.classes).joinedload(RaceClass.heats),
+        joinedload(Race.classes).joinedload(RaceClass.slot),
+        joinedload(Race.marshal_assignments).joinedload(RaceAssignment.user),
     ).filter(Race.id == race_id).first()
     if not race:
         raise HTTPException(404, "Race not found")
 
     can_manage = _can_manage(user, race.event)
-    can_enter_results = can_manage or any(
-        a.user_id == user.id for a in race.event.assignments
-    )
 
-    # Volunteers from the parent event not yet assigned to this race
-    assigned_uids = {ra.user_id for ra in race.volunteer_assignments}
+    # For race marshals: check they're assigned to this event, and restrict to pinned races
+    if user.role == "race_marshal":
+        in_event = any(a.user_id == user.id for a in race.event.assignments)
+        if not in_event:
+            raise HTTPException(403)
+        # If marshal has any pinned races for this event, only allow those
+        pinned_to_this = any(ra.user_id == user.id for ra in race.marshal_assignments)
+        any_pinned = db.query(RaceAssignment).join(Race).filter(
+            Race.event_id == race.event_id, RaceAssignment.user_id == user.id
+        ).count() > 0
+        can_enter_results = pinned_to_this or not any_pinned
+    else:
+        can_enter_results = can_manage or any(
+            a.user_id == user.id for a in race.event.assignments
+        )
+
+    # Marshals from the parent event not yet assigned to this race
+    assigned_uids = {ra.user_id for ra in race.marshal_assignments}
     assignable = [
         a for a in race.event.assignments
         if a.user_id not in assigned_uids
-    ]
+    ] if can_manage else []
+
+    slots = sorted(race.event.slots, key=lambda s: (s.day, s.slot_number))
 
     return templates.TemplateResponse(
         "races/detail.html",
@@ -125,6 +149,8 @@ def race_detail(race_id: int, request: Request, db: Session = Depends(get_db)):
             "can_manage": can_manage,
             "can_enter_results": can_enter_results,
             "assignable": assignable,
+            "slots": slots,
+            "event": race.event,
             **get_flash(request),
         },
     )
@@ -133,12 +159,16 @@ def race_detail(race_id: int, request: Request, db: Session = Depends(get_db)):
 @router.get("/races/{race_id}/edit", response_class=HTMLResponse)
 def edit_race_page(race_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
-    race = db.query(Race).options(joinedload(Race.event).joinedload(Event.assignments)).filter(Race.id == race_id).first()
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments),
+        joinedload(Race.event).joinedload(Event.slots),
+    ).filter(Race.id == race_id).first()
     if not race or not _can_manage(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
+    slots = sorted(race.event.slots, key=lambda s: (s.day, s.slot_number))
     return templates.TemplateResponse(
         "races/create.html",
-        {**_base(request, db), "event": race.event, "race": race, **get_flash(request)},
+        {**_base(request, db), "event": race.event, "race": race, "slots": slots, **get_flash(request)},
     )
 
 
@@ -150,7 +180,8 @@ def edit_race(
     description: str = Form(""),
     race_date: str = Form(""),
     race_time: str = Form(""),
-    session_label: str = Form(""),
+    slot_id: str = Form(""),
+    location: str = Form(""),
     activity_type: str = Form("race"),
     status: str = Form("scheduled"),
     db: Session = Depends(get_db),
@@ -158,7 +189,7 @@ def edit_race(
     user = get_current_user(request, db)
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments),
-        joinedload(Race.volunteer_assignments).joinedload(RaceAssignment.user),
+        joinedload(Race.marshal_assignments).joinedload(RaceAssignment.user),
     ).filter(Race.id == race_id).first()
     if not race or not _can_manage(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
@@ -166,7 +197,8 @@ def edit_race(
     race.description = description
     race.race_date = date.fromisoformat(race_date) if race_date else None
     race.race_time = race_time or None
-    race.session_label = session_label.strip() or None
+    race.slot_id = int(slot_id) if slot_id.strip() else None
+    race.location = location.strip() or None
     race.activity_type = activity_type
     race.status = status
     db.commit()
@@ -174,7 +206,7 @@ def edit_race(
     time_str = f" at {race_time}" if race_time else ""
     date_str = f" on {race_date}" if race_date else ""
     msg = f"{race.name} ({race.event.name}) has been updated{date_str}{time_str}."
-    for va in race.volunteer_assignments:
+    for va in race.marshal_assignments:
         if va.user_id != user.id:
             _notify_user(va.user_id, "updated", race.event.name, msg)
     return RedirectResponse(flash_url(f"/races/{race_id}", "Updated"), status_code=303)
@@ -203,7 +235,7 @@ def add_class(
     max_entries: str = Form(""),
     class_date: str = Form(""),
     class_time: str = Form(""),
-    session_label: str = Form(""),
+    slot_id: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -219,7 +251,7 @@ def add_class(
         sort_order=count,
         class_date=date.fromisoformat(class_date) if class_date else None,
         class_time=class_time.strip() or None,
-        session_label=session_label.strip() or None,
+        slot_id=int(slot_id) if slot_id.strip() else None,
     )
     db.add(rc)
     db.commit()
@@ -231,7 +263,9 @@ def add_heat(
     race_id: int,
     class_id: int,
     request: Request,
-    name: str = Form(...),
+    name: str = Form(""),
+    heat_time: str = Form(""),
+    location: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -239,9 +273,16 @@ def add_heat(
     if not race or not _can_manage(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
     count = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).count()
-    db.add(Heat(race_id=race_id, class_id=class_id, heat_number=count + 1, name=name.strip() or f"Heat {count + 1}"))
+    db.add(Heat(
+        race_id=race_id,
+        class_id=class_id,
+        heat_number=count + 1,
+        name=name.strip() or f"Heat {count + 1}",
+        heat_time=heat_time.strip() or None,
+        location=location.strip() or None,
+    ))
     db.commit()
-    return RedirectResponse(flash_url(f"/races/{race_id}", f"Heat added"), status_code=303)
+    return RedirectResponse(flash_url(f"/races/{race_id}", "Heat added"), status_code=303)
 
 
 @router.post("/races/{race_id}/heats/{heat_id}/delete")
@@ -265,17 +306,20 @@ def start_race(race_id: int, request: Request, db: Session = Depends(get_db)):
     ).filter(Race.id == race_id).first()
     if not race or not user or not _can_manage(user, race.event):
         raise HTTPException(403)
-    race.started_at = datetime.now()
+    # Capture values before commit (commit expires all attributes)
+    race_name = race.name
+    event_id = race.event_id
+    started_at = datetime.now()
+    race.started_at = started_at
     race.status = "active"
     db.commit()
     sse_broadcast("race_started", {
         "race_id": race_id,
-        "race_name": race.name,
-        "event_id": race.event_id,
-        "started_at_ms": int(race.started_at.timestamp() * 1000),
+        "race_name": race_name,
+        "event_id": event_id,
+        "started_at_ms": int(started_at.timestamp() * 1000),
     })
-    referer = request.headers.get("referer") or f"/races/{race_id}"
-    return RedirectResponse(referer, status_code=303)
+    return RedirectResponse(flash_url(f"/races/{race_id}", "Race started — good luck! 🚦"), status_code=303)
 
 
 @router.post("/races/{race_id}/complete")
@@ -293,8 +337,8 @@ def complete_race(race_id: int, request: Request, db: Session = Depends(get_db))
     )
 
 
-@router.post("/races/{race_id}/volunteer-assign")
-def assign_volunteer_to_race(
+@router.post("/races/{race_id}/marshal-assign")
+def assign_marshal_to_race(
     race_id: int,
     request: Request,
     user_id: int = Form(...),
@@ -306,14 +350,12 @@ def assign_volunteer_to_race(
     ).filter(Race.id == race_id).first()
     if not race or not user or not _can_manage(user, race.event):
         raise HTTPException(403)
-    # Prevent duplicate
     existing = db.query(RaceAssignment).filter(
         RaceAssignment.race_id == race_id, RaceAssignment.user_id == user_id
     ).first()
     if not existing:
         db.add(RaceAssignment(race_id=race_id, user_id=user_id))
         db.commit()
-        # Notify the assigned volunteer
         time_str = f" at {race.race_time}" if race.race_time else ""
         date_str = f" on {race.race_date.strftime('%d %b')}" if race.race_date else ""
         _notify_user(
@@ -321,12 +363,12 @@ def assign_volunteer_to_race(
             f"You've been assigned to {race.name} ({race.event.name}){date_str}{time_str}."
         )
     return RedirectResponse(
-        flash_url(f"/races/{race_id}", "Volunteer assigned to race"), status_code=303
+        flash_url(f"/races/{race_id}", "Race Marshal assigned to race"), status_code=303
     )
 
 
-@router.post("/races/{race_id}/volunteer-assign/{va_id}/remove")
-def remove_volunteer_from_race(
+@router.post("/races/{race_id}/marshal-assign/{va_id}/remove")
+def remove_marshal_from_race(
     race_id: int,
     va_id: int,
     request: Request,
@@ -350,7 +392,7 @@ def remove_volunteer_from_race(
             f"You've been removed from {race.name} ({race.event.name})."
         )
     return RedirectResponse(
-        flash_url(f"/races/{race_id}", "Removed from race"), status_code=303
+        flash_url(f"/races/{race_id}", "Marshal removed from race"), status_code=303
     )
 
 

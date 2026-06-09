@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "helm",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8500"],
+      "runtimeExecutable": ".venv/Scripts/uvicorn.exe",
+      "runtimeArgs": ["app.main:app", "--host", "0.0.0.0", "--port", "8500", "--reload"],
       "port": 8500
     }
   ]

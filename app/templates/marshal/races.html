@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}My Races — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-2xl mx-auto">
+
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-slate-800">My Races</h1>
+    <p class="text-slate-400 text-sm mt-0.5">{{ today.strftime('%A, %d %B %Y') }}</p>
+  </div>
+
+  {% if race_list %}
+  <div class="space-y-3">
+    {% for item in race_list %}
+    {% set race = item.race %}
+    {% set countdown = item.countdown_mins %}
+
+    {% if countdown is not none and countdown <= 0 %}
+      {% set urgency = 'active' %}
+    {% elif countdown is not none and countdown <= 15 %}
+      {% set urgency = 'soon' %}
+    {% elif countdown is not none and countdown <= 60 %}
+      {% set urgency = 'upcoming' %}
+    {% else %}
+      {% set urgency = 'normal' %}
+    {% endif %}
+
+    <div class="card overflow-hidden
+      {% if urgency == 'active' %}ring-2 ring-emerald-500 shadow-emerald-100 shadow-lg
+      {% elif urgency == 'soon' %}ring-2 ring-amber-400 shadow-amber-100 shadow-lg
+      {% endif %}">
+
+      {% if urgency == 'active' %}
+      <div class="bg-emerald-500 text-white text-xs font-bold px-4 py-1.5 text-center tracking-wide animate-pulse">
+        🟢 RACE IN PROGRESS
+      </div>
+      {% elif urgency == 'soon' %}
+      <div class="bg-amber-400 text-white text-xs font-bold px-4 py-1.5 text-center tracking-wide">
+        ⚠️ STARTING SOON — <span class="countdown-label" data-mins="{{ countdown }}">{{ countdown }} min</span>
+      </div>
+      {% endif %}
+
+      <div class="p-4">
+        <div class="flex items-center gap-2 mb-1">
+          <div class="text-xs text-slate-400 uppercase tracking-wide">{{ item.event.name }}</div>
+          {% if item.pinned %}
+          <span class="text-xs bg-amber-100 text-amber-700 font-semibold px-2 py-0.5 rounded-full">📌 Assigned</span>
+          {% endif %}
+        </div>
+
+        <div class="flex items-start justify-between gap-3">
+          <h2 class="text-lg font-bold text-slate-800 leading-tight">
+            {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+            {{ race.name }}
+          </h2>
+          <span class="text-xs px-2.5 py-1 rounded-full font-semibold flex-shrink-0
+            {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+            {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+            {% elif race.status == 'cancelled' %}bg-red-100 text-red-600
+            {% else %}bg-amber-100 text-amber-700{% endif %}">
+            {{ race.status }}
+          </span>
+        </div>
+
+        <div class="flex flex-wrap gap-3 mt-2 text-sm text-slate-500">
+          {% if race.race_date %}
+          <span>📆 {{ race.race_date.strftime('%a %d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</span>
+          {% endif %}
+          <span>📋 {{ item.entry_count }} entr{% if item.entry_count != 1 %}ies{% else %}y{% endif %}</span>
+          {% if item.result_count > 0 %}
+          <span>✅ {{ item.result_count }} result{% if item.result_count != 1 %}s{% endif %} recorded</span>
+          {% endif %}
+          <span>{{ race.classes | length }} class{% if race.classes | length != 1 %}es{% endif %}</span>
+        </div>
+
+        {% if urgency == 'upcoming' and countdown is not none %}
+        <div class="mt-2 text-sm text-slate-400">
+          ⏱ Starts in <strong class="text-slate-600 countdown-label" data-mins="{{ countdown }}">{{ countdown }} min</strong>
+        </div>
+        {% elif urgency == 'normal' and countdown is not none and countdown > 0 %}
+        <div class="mt-2 text-xs text-slate-400">
+          ⏱ Starts in {{ countdown // 60 }}h {{ countdown % 60 }}min
+        </div>
+        {% endif %}
+
+        <div class="flex flex-wrap gap-2 mt-4">
+          {% if race.status != 'cancelled' and race.classes %}
+            {% for rc in race.classes %}
+            <a href="/races/{{ race.id }}/classes/{{ rc.id }}/tap"
+              class="flex-1 text-center font-semibold py-3 px-4 rounded-xl transition active:scale-95 text-sm
+                {% if race.status == 'active' or urgency in ['active','soon'] %}bg-navy text-white hover:bg-navy-600 shadow
+                {% else %}bg-slate-100 text-slate-700 hover:bg-slate-200{% endif %}">
+              👆 {{ rc.name }}
+            </a>
+            {% endfor %}
+          {% endif %}
+          <a href="/races/{{ race.id }}/results"
+            class="text-center font-medium py-3 px-4 rounded-xl border border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 transition text-sm">
+            View →
+          </a>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  <div class="card p-10 text-center">
+    <div class="text-5xl mb-4">⚓</div>
+    <h2 class="text-lg font-semibold text-slate-700 mb-2">No races assigned yet</h2>
+    <p class="text-slate-400 text-sm">Your event organiser will assign races to you.</p>
+  </div>
+  {% endif %}
+
+  <div class="mt-6 bg-navy/5 border border-navy/10 rounded-2xl p-4 text-sm text-slate-600">
+    <p class="font-semibold text-slate-700 mb-1">Recording results</p>
+    <ol class="space-y-1 text-xs text-slate-500 list-decimal list-inside">
+      <li>Tap the class button to open tap-to-finish</li>
+      <li>Tap each boat as it finishes, mark DNF / DNS as needed</li>
+      <li>Submit — results appear instantly for everyone</li>
+    </ol>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function updateCountdowns() {
+  document.querySelectorAll('.countdown-label[data-mins]').forEach(el => {
+    const mins = parseInt(el.dataset.mins);
+    if (isNaN(mins)) return;
+    if (mins <= 0) { el.textContent = 'NOW'; return; }
+    el.textContent = mins >= 60 ? Math.floor(mins/60) + 'h ' + (mins % 60) + 'min' : mins + ' min';
+  });
+}
+updateCountdowns();
+setInterval(updateCountdowns, 30000);
+</script>
+{% endblock %}

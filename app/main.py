@@ -1,18 +1,19 @@
 import asyncio
 import logging
 import secrets
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+from sqlalchemy.orm import Session
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import os
 
-from .database import engine, Base, SessionLocal
+from .database import engine, Base, SessionLocal, get_db
 from .models import User
-from .auth import hash_password, get_current_user
+from .auth import hash_password, get_current_user, get_current_group
 from .templates import templates
 from .dependencies import get_flash
 from .sse import register_loop, subscribe as sse_subscribe
-from .routers import auth, events, races, entries, results, groups, admin, volunteer, group_leader, participants, crews, registration, public_event
+from .routers import auth, events, races, entries, results, groups, admin, marshal, my_group, public_event, safety, structure
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,110 +31,104 @@ app.include_router(entries.router)
 app.include_router(results.router)
 app.include_router(groups.router)
 app.include_router(admin.router)
-app.include_router(volunteer.router)
-app.include_router(group_leader.router)
-app.include_router(participants.router)
-app.include_router(crews.router)
-app.include_router(registration.router)
+app.include_router(marshal.router)
+app.include_router(my_group.router)
 app.include_router(public_event.router)
+app.include_router(safety.router)
+app.include_router(structure.router)
 
 
 @app.on_event("startup")
 async def startup():
-    # Register the running event loop for the SSE broadcaster
     register_loop(asyncio.get_event_loop())
+    # Create any missing tables (persistent DB — never drop)
     Base.metadata.create_all(bind=engine)
-    _migrate_db()
+    _migrate_schema()
     _ensure_admin()
 
 
-def _migrate_db():
-    """Add new columns to existing databases without Alembic."""
-    from sqlalchemy import inspect, text
-    inspector = inspect(engine)
+def _migrate_schema():
+    """Add missing columns to existing tables without losing data."""
+    from sqlalchemy import text
     with engine.connect() as conn:
-        tables = inspector.get_table_names()
+        def _cols(table):
+            return {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
 
-        if "users" in tables:
-            cols = {c["name"] for c in inspector.get_columns("users")}
-            if "access_code" not in cols:
-                conn.execute(text("ALTER TABLE users ADD COLUMN access_code VARCHAR(20)"))
-                logger.info("Migrated: added users.access_code")
-            if "group_id" not in cols:
-                conn.execute(text("ALTER TABLE users ADD COLUMN group_id INTEGER"))
-                logger.info("Migrated: added users.group_id")
+        def _tables():
+            return {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
 
-        if "events" in tables:
-            cols = {c["name"] for c in inspector.get_columns("events")}
-            if "registration_code" not in cols:
-                conn.execute(text("ALTER TABLE events ADD COLUMN registration_code VARCHAR(20)"))
-                logger.info("Migrated: added events.registration_code")
+        existing = _tables()
 
-        if "races" in tables:
-            cols = {c["name"] for c in inspector.get_columns("races")}
-            if "started_at" not in cols:
-                conn.execute(text("ALTER TABLE races ADD COLUMN started_at DATETIME"))
-                logger.info("Migrated: added races.started_at")
-            if "session_label" not in cols:
-                conn.execute(text("ALTER TABLE races ADD COLUMN session_label VARCHAR(50)"))
-                logger.info("Migrated: added races.session_label")
+        # New tables (handled by create_all, but double-check)
+        for tbl in ("event_slots", "scout_loans"):
+            if tbl not in existing:
+                Base.metadata.create_all(bind=engine)
 
-        if "race_classes" in tables:
-            cols = {c["name"] for c in inspector.get_columns("race_classes")}
-            if "class_date" not in cols:
-                conn.execute(text("ALTER TABLE race_classes ADD COLUMN class_date DATE"))
-                logger.info("Migrated: added race_classes.class_date")
-            if "class_time" not in cols:
-                conn.execute(text("ALTER TABLE race_classes ADD COLUMN class_time VARCHAR(10)"))
-                logger.info("Migrated: added race_classes.class_time")
-            if "session_label" not in cols:
-                conn.execute(text("ALTER TABLE race_classes ADD COLUMN session_label VARCHAR(50)"))
-                logger.info("Migrated: added race_classes.session_label")
+        # races — new columns
+        rc = _cols("races")
+        if "slot_id" not in rc:
+            conn.execute(text("ALTER TABLE races ADD COLUMN slot_id INTEGER REFERENCES event_slots(id)"))
+        if "location" not in rc:
+            conn.execute(text("ALTER TABLE races ADD COLUMN location VARCHAR(200)"))
 
-        if "entries" in tables:
-            cols = {c["name"] for c in inspector.get_columns("entries")}
-            if "heat_id" not in cols:
-                conn.execute(text("ALTER TABLE entries ADD COLUMN heat_id INTEGER REFERENCES heats(id)"))
-                logger.info("Migrated: added entries.heat_id")
+        # events — new columns
+        ec = _cols("events")
+        if "structure_enabled" not in ec:
+            conn.execute(text("ALTER TABLE events ADD COLUMN structure_enabled BOOLEAN DEFAULT 0"))
+        if "event_code" not in ec and "registration_code" in ec:
+            conn.execute(text("ALTER TABLE events ADD COLUMN event_code VARCHAR(25)"))
+        elif "event_code" not in ec:
+            conn.execute(text("ALTER TABLE events ADD COLUMN event_code VARCHAR(25)"))
 
-        if "broadcast_messages" in tables:
-            cols = {c["name"] for c in inspector.get_columns("broadcast_messages")}
-            if "target_role" not in cols:
-                conn.execute(text("ALTER TABLE broadcast_messages ADD COLUMN target_role VARCHAR(20)"))
-                logger.info("Migrated: added broadcast_messages.target_role")
+        # race_classes — remove session_label if present (can't drop in SQLite, just ignore)
+        # Add slot_id to race_classes
+        rcc = _cols("race_classes")
+        if "slot_id" not in rcc:
+            conn.execute(text("ALTER TABLE race_classes ADD COLUMN slot_id INTEGER REFERENCES event_slots(id)"))
+        if "participation_type" not in rcc:
+            conn.execute(text("ALTER TABLE race_classes ADD COLUMN participation_type VARCHAR(20) DEFAULT 'individual'"))
+
+        # entries — renamed participant_id -> scout_id
+        ent = _cols("entries")
+        if "scout_id" not in ent and "participant_id" in ent:
+            conn.execute(text("ALTER TABLE entries ADD COLUMN scout_id INTEGER REFERENCES scouts(id)"))
+            conn.execute(text("UPDATE entries SET scout_id = participant_id"))
+        elif "scout_id" not in ent:
+            conn.execute(text("ALTER TABLE entries ADD COLUMN scout_id INTEGER REFERENCES scouts(id)"))
+        if "is_locked" not in ent:
+            conn.execute(text("ALTER TABLE entries ADD COLUMN is_locked BOOLEAN DEFAULT 0"))
+
+        # results
+        res = _cols("results")
+        if "is_final" not in res:
+            conn.execute(text("ALTER TABLE results ADD COLUMN is_final BOOLEAN DEFAULT 0"))
+
+        # groups
+        gc = _cols("groups")
+        if "group_access_code" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN group_access_code VARCHAR(20)"))
+
+        # crew_memberships — renamed participant_id -> scout_id
+        cm = _cols("crew_memberships")
+        if "scout_id" not in cm and "participant_id" in cm:
+            conn.execute(text("ALTER TABLE crew_memberships ADD COLUMN scout_id INTEGER REFERENCES scouts(id)"))
+            conn.execute(text("UPDATE crew_memberships SET scout_id = participant_id"))
+        elif "scout_id" not in cm:
+            conn.execute(text("ALTER TABLE crew_memberships ADD COLUMN scout_id INTEGER REFERENCES scouts(id)"))
+
+        # heats — new scheduling columns
+        hc = _cols("heats")
+        if "heat_time" not in hc:
+            conn.execute(text("ALTER TABLE heats ADD COLUMN heat_time VARCHAR(10)"))
+        if "location" not in hc:
+            conn.execute(text("ALTER TABLE heats ADD COLUMN location VARCHAR(200)"))
+
+        # users — self-registration may need no extra columns, but ensure is_active exists
+        uc = _cols("users")
+        if "is_active" not in uc:
+            conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1"))
 
         conn.commit()
-
-    # Create new tables (crew_memberships, heats, race_assignments, etc.)
-    Base.metadata.create_all(bind=engine)
-
-    # Migrate existing participant.crew_id → crew_memberships (run once, idempotent)
-    _migrate_crew_memberships()
-
-
-def _migrate_crew_memberships():
-    """One-time migration: copy participant.crew_id → crew_memberships junction table."""
-    db = SessionLocal()
-    try:
-        from sqlalchemy import text
-        with engine.connect() as conn:
-            tables = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()}
-            if "crew_memberships" not in tables:
-                return
-            # Only migrate if crew_memberships is empty (first run)
-            count = conn.execute(text("SELECT COUNT(*) FROM crew_memberships")).scalar()
-            if count > 0:
-                return
-            rows = conn.execute(text("SELECT id, crew_id FROM participants WHERE crew_id IS NOT NULL")).fetchall()
-            for pid, cid in rows:
-                conn.execute(text(
-                    "INSERT OR IGNORE INTO crew_memberships (crew_id, participant_id, is_skipper) VALUES (:cid, :pid, 0)"
-                ), {"cid": cid, "pid": pid})
-            conn.commit()
-            if rows:
-                logger.info(f"Migrated {len(rows)} crew_id values to crew_memberships")
-    finally:
-        db.close()
 
 
 def _ensure_admin():
@@ -169,17 +164,18 @@ def dashboard(request: Request):
     db = SessionLocal()
     try:
         user = get_current_user(request, db)
-        if not user:
+        current_group = get_current_group(request, db)
+
+        if not user and not current_group:
             return RedirectResponse("/auth/login", status_code=302)
 
-        # Redirect simplified roles to their purpose-built pages
-        if user.role == "volunteer":
-            return RedirectResponse("/my-races", status_code=302)
-        if user.role == "group_leader":
+        if current_group:
             return RedirectResponse("/my-group", status_code=302)
 
-        from .models import Event, Entry, Result, Group, BroadcastMessage
-        from sqlalchemy.orm import joinedload
+        if user.role == "race_marshal":
+            return RedirectResponse("/my-races", status_code=302)
+
+        from .models import Event, Entry, Result, Group
         from datetime import datetime
 
         today = datetime.now()
@@ -189,11 +185,15 @@ def dashboard(request: Request):
             upcoming = db.query(Event).filter(Event.end_date >= today_date).order_by(Event.start_date).limit(6).all()
             recent_events = db.query(Event).order_by(Event.start_date.desc()).limit(6).all()
         elif user.role == "organiser":
+            from .dependencies import get_user_event_ids
+            event_ids = get_user_event_ids(user, db)
             upcoming = db.query(Event).filter(
-                Event.organiser_id == user.id, Event.end_date >= today_date
+                Event.id.in_(event_ids), Event.end_date >= today_date
             ).order_by(Event.start_date).limit(6).all()
-            recent_events = db.query(Event).filter(Event.organiser_id == user.id).order_by(Event.start_date.desc()).limit(6).all()
-        else:  # staff
+            recent_events = db.query(Event).filter(
+                Event.id.in_(event_ids)
+            ).order_by(Event.start_date.desc()).limit(6).all()
+        else:  # event_manager
             assigned_ids = [a.event_id for a in user.event_assignments]
             upcoming = db.query(Event).filter(
                 Event.id.in_(assigned_ids), Event.end_date >= today_date
@@ -204,7 +204,7 @@ def dashboard(request: Request):
 
         stats = {
             "events": db.query(Event).count() if user.role == "admin" else len(recent_events),
-            "groups": db.query(Group).count(),
+            "groups": db.query(Group).count() if user.role == "admin" else 0,
             "entries": db.query(Entry).count() if user.role == "admin" else 0,
             "results": db.query(Result).count() if user.role == "admin" else 0,
         }
@@ -214,6 +214,7 @@ def dashboard(request: Request):
             {
                 "request": request,
                 "current_user": user,
+                "current_group": None,
                 "upcoming": upcoming,
                 "recent_events": recent_events,
                 "stats": stats,
@@ -236,26 +237,20 @@ async def sse_updates(request: Request):
     return StreamingResponse(
         generate(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
 @app.get("/help", response_class=HTMLResponse)
-def help_page(request: Request):
-    db = SessionLocal()
-    try:
-        user = get_current_user(request, db)
-        if not user:
-            return RedirectResponse("/auth/login", status_code=302)
-        return templates.TemplateResponse(
-            "help.html",
-            {"request": request, "current_user": user, **get_flash(request)},
-        )
-    finally:
-        db.close()
+def help_page(request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    current_group = get_current_group(request, db)
+    if not user and not current_group:
+        return RedirectResponse("/auth/login", status_code=302)
+    return templates.TemplateResponse(
+        "help.html",
+        {"request": request, "current_user": user, "current_group": current_group, **get_flash(request)},
+    )
 
 
 @app.get("/health")
@@ -268,9 +263,11 @@ def forbidden_handler(request: Request, exc):
     db = SessionLocal()
     try:
         user = get_current_user(request, db)
+        current_group = get_current_group(request, db)
         return templates.TemplateResponse(
             "error.html",
-            {"request": request, "current_user": user, "code": 403, "message": "Access denied"},
+            {"request": request, "current_user": user, "current_group": current_group,
+             "code": 403, "message": "Access denied"},
             status_code=403,
         )
     finally:
@@ -282,9 +279,11 @@ def not_found_handler(request: Request, exc):
     db = SessionLocal()
     try:
         user = get_current_user(request, db)
+        current_group = get_current_group(request, db)
         return templates.TemplateResponse(
             "error.html",
-            {"request": request, "current_user": user, "code": 404, "message": "Page not found"},
+            {"request": request, "current_user": user, "current_group": current_group,
+             "code": 404, "message": "Page not found"},
             status_code=404,
         )
     finally:

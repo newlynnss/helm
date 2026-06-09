@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1b33">
+  <title>Register as Organiser — Helm</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33',600:'#0a1729'},brass:{DEFAULT:'#c8982a'}}}}}</script>
+  <style>
+    .inp { display:block; width:100%; padding:.75rem 1rem; border:1px solid #cbd5e1; border-radius:.75rem;
+           font-size:.875rem; background:#fff; color:#1e293b; outline:none;
+           transition:border-color .15s, box-shadow .15s; }
+    .inp:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,.15); }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-[#0c1b33] via-[#1a3250] to-[#0c2a40] flex items-center justify-center p-4">
+<div class="w-full max-w-sm">
+
+  <div class="text-center mb-7">
+    <div class="text-5xl mb-3">⚓</div>
+    <h1 class="text-2xl font-bold text-white">Create Organiser Account</h1>
+    <p class="text-white/50 text-sm mt-1">Helm — Sea Scout Event Manager</p>
+  </div>
+
+  {% if errors %}
+  <div class="mb-4 bg-red-500/20 border border-red-500/30 rounded-xl px-4 py-3">
+    <div class="text-red-200 text-sm font-semibold mb-1">Please fix the following:</div>
+    <ul class="text-red-300 text-xs space-y-0.5 list-disc list-inside">
+      {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="bg-white rounded-2xl shadow-2xl p-6">
+    <form method="post" action="/auth/register" class="space-y-4">
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Full Name <span class="text-red-500">*</span></label>
+        <input type="text" name="full_name" required
+          value="{{ entered.full_name if entered else '' }}"
+          placeholder="Jane Smith"
+          class="inp" autocomplete="name">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Email <span class="text-red-500">*</span></label>
+        <input type="email" name="email" required
+          value="{{ entered.email if entered else '' }}"
+          placeholder="jane@example.com"
+          class="inp" autocomplete="email">
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Username <span class="text-red-500">*</span></label>
+        <input type="text" name="username" required
+          value="{{ entered.username if entered else '' }}"
+          placeholder="jane.smith"
+          class="inp" autocomplete="username" pattern="[a-zA-Z0-9._\-]+" title="Letters, numbers, dots, underscores and hyphens only">
+        <p class="text-xs text-slate-400 mt-1">Used to log in. Letters, numbers, dots and hyphens.</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Password <span class="text-red-500">*</span></label>
+          <input type="password" name="password" required
+            placeholder="Min 8 characters"
+            class="inp" autocomplete="new-password" minlength="8">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">Confirm <span class="text-red-500">*</span></label>
+          <input type="password" name="confirm_password" required
+            placeholder="Repeat password"
+            class="inp" autocomplete="new-password">
+        </div>
+      </div>
+
+      <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-700">
+        <strong>Organiser account:</strong> you'll be able to create and manage events, add races, invite team members, and view all results. Admin approval is not required.
+      </div>
+
+      <button type="submit"
+        class="w-full bg-navy hover:bg-navy-600 text-white font-bold py-3.5 rounded-xl transition active:scale-95">
+        Create Account →
+      </button>
+    </form>
+  </div>
+
+  <div class="mt-5 text-center">
+    <a href="/auth/login" class="text-white/50 hover:text-white transition text-sm">
+      ← Already have an account? Sign in
+    </a>
+  </div>
+
+</div>
+</body>
+</html>

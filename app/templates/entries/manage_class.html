@@ -1,130 +1,124 @@
 {% extends "base.html" %}
-{% block title %}{{ race_class.name }} — {{ race.name }}{% endblock %}
+{% block title %}Entries — {{ race_class.name }} · {{ race.name }}{% endblock %}
 {% block content %}
-<div class="p-4 md:p-6 max-w-6xl mx-auto">
+<div class="p-4 md:p-6 max-w-5xl mx-auto">
 
-  {# Header #}
-  <div class="flex items-center gap-3 mb-4">
+  {# ── Header ── #}
+  <div class="flex items-center gap-3 mb-5">
     <a href="/races/{{ race.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
     <div class="flex-1 min-w-0">
       <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
-      <h1 class="text-xl font-bold text-slate-800">{{ race_class.name }}</h1>
+      <h1 class="text-xl font-bold text-slate-800">{{ race_class.name }} — Entries</h1>
     </div>
     <div class="flex gap-2 flex-shrink-0">
-      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/tap"
-        class="text-xs bg-brass text-white font-semibold px-3 py-2 rounded-xl hover:bg-brass-dark transition">
-        👆 Tap to Finish
+      {% if race.status in ('active', 'completed') %}
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record"
+        class="text-sm bg-brass hover:bg-brass-dark text-white font-semibold px-4 py-2.5 rounded-xl transition">
+        📊 Record Results →
       </a>
-      <a href="/races/{{ race.id }}/results"
-        class="text-xs border border-slate-200 text-slate-500 px-3 py-2 rounded-xl hover:bg-slate-50 transition">
-        🏆 Results
-      </a>
-      <a href="/races/{{ race.id }}/startlist/export/pdf"
-        class="text-xs border border-slate-200 text-slate-500 px-3 py-2 rounded-xl hover:bg-slate-50 transition">
-        🖨️ Start List
-      </a>
+      {% endif %}
     </div>
   </div>
 
-  <div class="grid lg:grid-cols-3 gap-4">
+  {# ── Race status badge ── #}
+  <div class="flex items-center gap-3 mb-5 px-4 py-3 rounded-xl border
+    {% if race.status == 'active' %}bg-emerald-50 border-emerald-200
+    {% elif race.status == 'completed' %}bg-slate-50 border-slate-200
+    {% elif race.status == 'scheduled' %}bg-amber-50 border-amber-200
+    {% else %}bg-red-50 border-red-200{% endif %}">
+    <span class="text-xl">{% if race.status == 'active' %}🟢{% elif race.status == 'completed' %}✅{% elif race.status == 'scheduled' %}🕐{% else %}🚫{% endif %}</span>
+    <div class="flex-1">
+      <span class="text-sm font-semibold
+        {% if race.status == 'active' %}text-emerald-700
+        {% elif race.status == 'completed' %}text-slate-600
+        {% elif race.status == 'scheduled' %}text-amber-700
+        {% else %}text-red-600{% endif %}">
+        Race is {{ race.status | upper }}
+      </span>
+      <span class="text-xs text-slate-400 ml-2">
+        {{ entries | selectattr('status', '!=', 'scratched') | list | length }} entries registered
+      </span>
+    </div>
+    {% if race.status == 'scheduled' %}
+    <span class="text-xs text-amber-600">Add entries below, then go to the race page to start it</span>
+    {% elif race.status == 'active' %}
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record" class="text-sm font-semibold text-emerald-700 underline">
+      Record Results →
+    </a>
+    {% endif %}
+  </div>
 
-    {# ── Left: entries + results ── #}
-    <div class="lg:col-span-2 space-y-3">
+  <div class="grid lg:grid-cols-3 gap-5">
+
+    {# ── Left: entry list ── #}
+    <div class="lg:col-span-2">
 
       {% if entries %}
-      <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/manage/save-results" data-dirty-guard>
-        <div class="card overflow-hidden">
-
-          {# Table header #}
-          <div class="flex items-center justify-between px-4 py-3 bg-navy text-white">
-            <span class="font-semibold text-sm">
-              Entries &amp; Results
-              <span class="ml-1 text-white/50 font-normal text-xs">{{ entries | selectattr('status', '!=', 'scratched') | list | length }} active</span>
-            </span>
+      {# Bib assignment form — only purpose here is to assign/update bib numbers #}
+      <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/manage/save-bibs">
+        <div class="card overflow-hidden mb-3">
+          <div class="flex items-center justify-between px-4 py-3 bg-slate-800 text-white">
+            <div>
+              <span class="font-semibold text-sm">Entry List</span>
+              <span class="text-white/40 text-xs ml-2">assign bib numbers · remove entries</span>
+            </div>
             <button type="submit"
-              class="text-xs bg-brass hover:bg-brass-dark text-white font-semibold px-4 py-1.5 rounded-lg transition">
-              💾 Save Results
+              class="text-xs bg-white/10 hover:bg-white/20 border border-white/20 text-white px-4 py-1.5 rounded-lg transition font-medium">
+              💾 Save Bibs
             </button>
           </div>
 
-          {# Desktop table #}
-          <div class="hidden md:block overflow-x-auto">
+          <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
-                  <th class="text-left px-3 py-2 w-16">Boat #</th>
-                  <th class="text-left px-3 py-2">Participant</th>
-                  {% if heats %}<th class="text-center px-2 py-2 w-24">Heat</th>{% endif %}
-                  <th class="text-center px-2 py-2 w-16">Place</th>
-                  <th class="text-center px-2 py-2 w-24">Time</th>
-                  <th class="text-center px-2 py-2 w-16">Pts</th>
-                  <th class="text-center px-1 py-2 w-10 text-red-400">DNF</th>
-                  <th class="text-center px-1 py-2 w-10 text-orange-400">DNS</th>
-                  <th class="text-center px-1 py-2 w-10 text-yellow-500">DSQ</th>
+                  <th class="text-left px-3 py-2 w-20">Bib #</th>
+                  <th class="text-left px-3 py-2">Name / Entry</th>
+                  <th class="text-left px-3 py-2 hidden sm:table-cell">Group</th>
+                  <th class="text-center px-2 py-2 w-20">Type</th>
+                  <th class="text-center px-2 py-2 w-20">Status</th>
                   <th class="px-2 py-2 w-8"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-50">
-                {% for entry in entries %}
-                {% set r = entry.result %}
+                {% set _bibbed = entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+                {% set _unbibbed = entries | rejectattr('bib_number') | list %}
+                {% for entry in _bibbed + _unbibbed %}
                 {% set scratched = entry.status == 'scratched' %}
-                <tr class="{% if scratched %}opacity-40 bg-slate-50{% else %}hover:bg-slate-50/50{% endif %} transition">
-                  <td class="px-3 py-2">
+                <tr class="{% if scratched %}opacity-40 bg-slate-50{% else %}hover:bg-slate-50/40{% endif %} transition">
+                  <td class="px-3 py-2.5">
                     <input type="text" name="entry_{{ entry.id }}_bib"
                       value="{{ entry.bib_number or '' }}"
                       placeholder="—"
-                      class="w-14 px-1.5 py-1 border border-slate-200 rounded-lg text-center text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-navy/30">
+                      class="w-14 px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-mono font-bold focus:outline-none focus:ring-1 focus:ring-navy/30
+                        {% if scratched %}bg-slate-50{% endif %}">
                   </td>
-                  <td class="px-3 py-2">
-                    <div class="font-medium text-slate-800 text-sm leading-tight">{{ entry.display_name }}</div>
-                    <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+                  <td class="px-3 py-2.5">
+                    <div class="font-medium text-slate-800 leading-tight">{{ entry.display_name }}</div>
+                    {% if entry.result %}
+                    <div class="text-xs mt-0.5
+                      {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
+                      {% elif entry.result.place %}text-emerald-600{% else %}text-slate-400{% endif %}">
+                      Result: {{ entry.result.status_label }}
+                      {% if entry.result.time_seconds %} · {{ entry.result.time_display }}{% endif %}
+                    </div>
+                    {% endif %}
                   </td>
-                  {% if heats %}
-                  <td class="px-1 py-2">
-                    <select name="entry_{{ entry.id }}_heat"
-                      class="w-full px-1.5 py-1 border border-slate-200 rounded-lg text-xs bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
-                      <option value="">—</option>
-                      {% for h in heats %}
-                      <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
-                        {{ h.name or 'Heat ' ~ h.heat_number }}
-                      </option>
-                      {% endfor %}
-                    </select>
+                  <td class="px-3 py-2.5 text-slate-500 text-sm hidden sm:table-cell">{{ entry.group_name }}</td>
+                  <td class="px-2 py-2.5 text-center">
+                    <span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{{ entry.entry_type }}</span>
                   </td>
-                  {% endif %}
-                  {% if not scratched %}
-                  <td class="px-1 py-2">
-                    <input type="number" name="entry_{{ entry.id }}_place" min="1"
-                      value="{{ r.place if r and r.place else '' }}"
-                      class="w-full px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-navy/30">
+                  <td class="px-2 py-2.5 text-center">
+                    {% if scratched %}
+                    <span class="text-xs text-red-400">scratched</span>
+                    {% else %}
+                    <span class="text-xs text-emerald-600">active</span>
+                    {% endif %}
                   </td>
-                  <td class="px-1 py-2">
-                    <input type="text" name="entry_{{ entry.id }}_time"
-                      value="{{ r.time_display if r and r.time_seconds else '' }}"
-                      placeholder="1:23.4"
-                      class="w-full px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-xs font-mono focus:outline-none focus:ring-1 focus:ring-navy/30">
-                  </td>
-                  <td class="px-1 py-2">
-                    <input type="number" name="entry_{{ entry.id }}_points" step="0.1" min="0"
-                      value="{{ r.points if r and r.points else '' }}"
-                      class="w-full px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-navy/30">
-                  </td>
-                  <td class="px-1 py-2 text-center">
-                    <input type="checkbox" name="entry_{{ entry.id }}_dnf" {% if r and r.dnf %}checked{% endif %} class="w-4 h-4 accent-red-500">
-                  </td>
-                  <td class="px-1 py-2 text-center">
-                    <input type="checkbox" name="entry_{{ entry.id }}_dns" {% if r and r.dns %}checked{% endif %} class="w-4 h-4 accent-orange-500">
-                  </td>
-                  <td class="px-1 py-2 text-center">
-                    <input type="checkbox" name="entry_{{ entry.id }}_dsq" {% if r and r.dsq %}checked{% endif %} class="w-4 h-4 accent-yellow-500">
-                  </td>
-                  {% else %}
-                  <td colspan="6" class="px-3 py-2 text-xs text-slate-400 italic">scratched</td>
-                  {% endif %}
-                  <td class="px-2 py-2 text-right">
+                  <td class="px-2 py-2.5">
                     <form method="post" action="/entries/{{ entry.id }}/delete"
-                      onsubmit="return confirm('Remove this entry?')">
-                      <button type="submit" class="text-slate-200 hover:text-red-500 text-lg leading-none transition">×</button>
+                      data-confirm="Remove {{ entry.display_name | replace('"', '&quot;') }}?">
+                      <button type="submit" class="text-slate-300 hover:text-red-500 text-xl leading-none transition px-1">×</button>
                     </form>
                   </td>
                 </tr>
@@ -132,120 +126,123 @@
               </tbody>
             </table>
           </div>
-
-          {# Mobile cards #}
-          <div class="md:hidden divide-y divide-slate-100">
-            {% for entry in entries %}
-            {% set r = entry.result %}
-            {% set scratched = entry.status == 'scratched' %}
-            <div class="p-4 {% if scratched %}opacity-40{% endif %}">
-              <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
-                  <input type="text" name="entry_{{ entry.id }}_bib"
-                    value="{{ entry.bib_number or '' }}"
-                    placeholder="#"
-                    class="w-12 px-1.5 py-1.5 border border-slate-200 rounded-lg text-center text-sm font-mono font-bold focus:outline-none focus:ring-1 focus:ring-navy/30">
-                  <div>
-                    <div class="font-semibold text-slate-800 text-sm">{{ entry.display_name }}</div>
-                    <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
-                  </div>
-                </div>
-                <form method="post" action="/entries/{{ entry.id }}/delete"
-                  onsubmit="return confirm('Remove this entry?')">
-                  <button class="text-slate-300 hover:text-red-500 text-xl leading-none">×</button>
-                </form>
-              </div>
-              {% if heats %}
-              <div class="mb-2">
-                <label class="block text-xs text-slate-400 mb-1">Heat</label>
-                <select name="entry_{{ entry.id }}_heat"
-                  class="input text-sm py-2 bg-white">
-                  <option value="">— no heat —</option>
-                  {% for h in heats %}
-                  <option value="{{ h.id }}" {% if entry.heat_id == h.id %}selected{% endif %}>
-                    {{ h.name or 'Heat ' ~ h.heat_number }}
-                  </option>
-                  {% endfor %}
-                </select>
-              </div>
-              {% endif %}
-              {% if not scratched %}
-              <div class="grid grid-cols-3 gap-2 mb-2">
-                <div>
-                  <label class="block text-xs text-slate-400 mb-1">Place</label>
-                  <input type="number" name="entry_{{ entry.id }}_place" min="1"
-                    value="{{ r.place if r and r.place else '' }}"
-                    class="w-full px-2 py-2 border border-slate-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-navy/30">
-                </div>
-                <div>
-                  <label class="block text-xs text-slate-400 mb-1">Time</label>
-                  <input type="text" name="entry_{{ entry.id }}_time"
-                    value="{{ r.time_display if r and r.time_seconds else '' }}"
-                    placeholder="1:23.4"
-                    class="w-full px-2 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-1 focus:ring-navy/30">
-                </div>
-                <div>
-                  <label class="block text-xs text-slate-400 mb-1">Points</label>
-                  <input type="number" name="entry_{{ entry.id }}_points" step="0.1"
-                    value="{{ r.points if r and r.points else '' }}"
-                    class="w-full px-2 py-2 border border-slate-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-navy/30">
-                </div>
-              </div>
-              <div class="flex gap-5">
-                {% for flag, label, color in [('dnf','DNF','red'),('dns','DNS','orange'),('dsq','DSQ','yellow')] %}
-                <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="checkbox" name="entry_{{ entry.id }}_{{ flag }}"
-                    {% if r and r[flag] %}checked{% endif %} class="w-4 h-4 accent-{{ color }}-500">
-                  <span class="text-xs font-medium text-{{ color }}-600">{{ label }}</span>
-                </label>
-                {% endfor %}
-              </div>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-
-          <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
-            <button type="submit"
-              class="w-full bg-navy text-white font-semibold py-3 rounded-xl hover:bg-navy-600 transition text-sm">
-              💾 Save All Results
-            </button>
-          </div>
         </div>
       </form>
+
+      {% if race.status in ('active', 'completed') %}
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record"
+        class="flex items-center justify-center gap-2 w-full bg-brass hover:bg-brass-dark text-white font-bold py-3.5 rounded-xl transition">
+        📊 Go to Results Recording →
+      </a>
+      {% endif %}
+
       {% else %}
-      <div class="card p-10 text-center border-dashed">
+      <div class="card p-12 text-center border-dashed">
         <div class="text-4xl mb-3">🚣</div>
-        <p class="text-slate-400 text-sm">No entries yet — add participants using the panel on the right.</p>
+        <p class="text-slate-400 text-sm font-medium mb-1">No entries yet</p>
+        <p class="text-xs text-slate-300">Add scouts or crews using the panel on the right.</p>
+      </div>
+      {% endif %}
+
+      {# Heats — shown below entry list if any exist #}
+      {% if heats or can_manage %}
+      <div class="card p-4 mt-4">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm font-semibold text-slate-700">Heats</span>
+          {% if can_manage %}
+          <button onclick="document.getElementById('heat-add').classList.toggle('hidden')"
+            class="text-xs text-navy hover:underline font-medium">+ Add Heat</button>
+          {% endif %}
+        </div>
+        {% if heats %}
+        <div class="flex flex-wrap gap-2 mb-3">
+          {% for heat in heats %}
+          <div class="flex items-center gap-1.5 bg-slate-100 rounded-xl px-3 py-1.5 text-xs">
+            <span class="font-medium text-slate-700">{{ heat.name or 'Heat ' ~ heat.heat_number }}</span>
+            <span class="text-slate-400 capitalize">· {{ heat.status }}</span>
+            {% if can_manage %}
+            <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/delete"
+              data-confirm="Delete {{ heat.name }}?" class="inline">
+              <button class="text-slate-300 hover:text-red-500 text-sm ml-1">×</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if can_manage %}
+        <form id="heat-add" method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/heats/add"
+          class="hidden space-y-2">
+          <div class="flex gap-2">
+            <input type="text" name="name" placeholder="Heat name (e.g. Heat A)"
+              class="flex-1 input text-sm py-2">
+            <input type="time" name="heat_time" class="w-28 input text-sm py-2" title="Scheduled start">
+          </div>
+          <div class="flex gap-2">
+            <input type="text" name="location" placeholder="Location (optional)" class="flex-1 input text-sm py-2">
+            <button type="submit" class="bg-navy text-white text-sm px-4 py-2 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">Add Heat</button>
+          </div>
+        </form>
+        {% endif %}
       </div>
       {% endif %}
 
     </div>
 
-    {# ── Right: Quick Add ── #}
-    <div class="space-y-3">
+    {# ── Right: Add Entry ── #}
+    <div class="space-y-4">
 
-      {# Tab toggle #}
       <div class="card overflow-hidden">
+        <div class="px-4 py-3 bg-navy text-white">
+          <div class="font-semibold text-sm">➕ Add Entry</div>
+          <div class="text-white/50 text-xs mt-0.5">Who is competing in this class?</div>
+        </div>
         <div class="flex border-b border-slate-100">
-          <button type="button" id="tab-existing"
-            onclick="switchTab('existing')"
-            class="flex-1 text-xs font-semibold py-3 transition tab-btn tab-active">
-            🔍 Individual
+          <button type="button" id="tab-existing" onclick="switchTab('existing')"
+            class="flex-1 text-xs font-semibold py-2.5 transition tab-btn tab-active">
+            👤 Scout
           </button>
-          <button type="button" id="tab-crew"
-            onclick="switchTab('crew')"
-            class="flex-1 text-xs font-semibold py-3 transition tab-btn">
-            ⛵ Crew
+          <button type="button" id="tab-crew" onclick="switchTab('crew')"
+            class="flex-1 text-xs font-semibold py-2.5 transition tab-btn">
+            🛶 Crew
           </button>
-          <button type="button" id="tab-new"
-            onclick="switchTab('new')"
-            class="flex-1 text-xs font-semibold py-3 transition tab-btn">
-            ➕ New
+          <button type="button" id="tab-new" onclick="switchTab('new')"
+            class="flex-1 text-xs font-semibold py-2.5 transition tab-btn">
+            ✚ New Scout
           </button>
         </div>
 
-        {# Crew entry #}
+        {# Individual scout #}
+        <div id="panel-existing" class="p-4">
+          <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/quick-add" class="space-y-3">
+            <input type="hidden" name="mode" value="existing">
+            <div>
+              <input type="text" id="p-search" placeholder="Search by name…"
+                class="input text-sm py-2.5" autocomplete="off">
+            </div>
+            <div>
+              <select name="scout_id" id="p-select" required class="input text-sm py-2.5 bg-white">
+                <option value="">— select scout —</option>
+                {% for p in scouts %}
+                <option value="{{ p.id }}" data-name="{{ p.full_name | lower }}"
+                  {% if p.id in entered_sids %}data-entered="1"{% endif %}>
+                  {{ p.full_name }} — {{ p.group.name if p.group else '?' }}
+                  {% if p.id in entered_sids %} ✓{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">Bib / Start No.</label>
+              <input type="text" name="bib_number" placeholder="optional" class="input text-sm py-2.5">
+            </div>
+            <button type="submit" class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
+              Add Scout →
+            </button>
+          </form>
+        </div>
+
+        {# Crew #}
         <div id="panel-crew" class="p-4 hidden">
           <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/quick-add" class="space-y-3">
             <input type="hidden" name="mode" value="crew">
@@ -262,8 +259,7 @@
               <select name="crew_id" id="crew-select" required class="input text-sm py-2.5 bg-white">
                 <option value="">— select crew —</option>
                 {% for c in crews %}
-                <option value="{{ c.id }}"
-                  data-group="{{ c.group_id }}"
+                <option value="{{ c.id }}" data-group="{{ c.group_id }}"
                   {% if c.id in entered_cids %}data-entered="1"{% endif %}>
                   {{ c.name }} — {{ c.group.name if c.group else '?' }}
                   {% if c.id in entered_cids %} ✓{% endif %}
@@ -272,49 +268,16 @@
               </select>
             </div>
             <div>
-              <label class="block text-xs text-slate-500 mb-1">Boat / Bib No.</label>
+              <label class="block text-xs text-slate-500 mb-1">Bib / Start No.</label>
               <input type="text" name="bib_number" placeholder="optional" class="input text-sm py-2.5">
             </div>
-            <button type="submit"
-              class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
+            <button type="submit" class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
               Add Crew →
             </button>
           </form>
         </div>
 
-        {# Existing participant #}
-        <div id="panel-existing" class="p-4">
-          <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/quick-add" class="space-y-3">
-            <input type="hidden" name="mode" value="existing">
-            <div>
-              <input type="text" id="p-search" placeholder="Type name to search…"
-                class="input text-sm py-2.5" autocomplete="off">
-            </div>
-            <div>
-              <select name="participant_id" id="p-select" required class="input text-sm py-2.5 bg-white">
-                <option value="">— select participant —</option>
-                {% for p in participants %}
-                <option value="{{ p.id }}"
-                  data-name="{{ p.full_name | lower }}"
-                  {% if p.id in entered_pids %}data-entered="1"{% endif %}>
-                  {{ p.full_name }}{% if p.crew %} ({{ p.crew.name }}){% endif %} — {{ p.group.name if p.group else '?' }}
-                  {% if p.id in entered_pids %} ✓{% endif %}
-                </option>
-                {% endfor %}
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs text-slate-500 mb-1">Bib / Start No.</label>
-              <input type="text" name="bib_number" placeholder="optional" class="input text-sm py-2.5">
-            </div>
-            <button type="submit"
-              class="w-full bg-brass text-white font-semibold py-2.5 rounded-xl hover:bg-brass-dark transition text-sm">
-              Add to Race →
-            </button>
-          </form>
-        </div>
-
-        {# New participant #}
+        {# New scout #}
         <div id="panel-new" class="p-4 hidden">
           <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/quick-add" class="space-y-3">
             <input type="hidden" name="mode" value="new">
@@ -339,29 +302,28 @@
               <label class="block text-xs text-slate-500 mb-1">Bib / Start No.</label>
               <input type="text" name="bib_number" placeholder="optional" class="input text-sm py-2.5">
             </div>
-            <button type="submit"
-              class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
-              Create &amp; Enter →
+            <button type="submit" class="w-full bg-navy text-white font-semibold py-2.5 rounded-xl hover:bg-navy-600 transition text-sm">
+              Create &amp; Add →
             </button>
           </form>
         </div>
       </div>
 
-      {# Stats summary #}
+      {# Stats #}
       {% set active = entries | selectattr('status', '!=', 'scratched') | list %}
-      {% set with_results = active | selectattr('result') | list %}
       <div class="card p-4 grid grid-cols-2 gap-3 text-center">
         <div>
           <div class="text-2xl font-bold text-navy">{{ active | length }}</div>
-          <div class="text-xs text-slate-400">Entries</div>
+          <div class="text-xs text-slate-400">Active entries</div>
         </div>
         <div>
-          <div class="text-2xl font-bold text-brass">{{ with_results | length }}</div>
-          <div class="text-xs text-slate-400">Results</div>
+          <div class="text-2xl font-bold text-brass">{{ active | selectattr('result') | list | length }}</div>
+          <div class="text-xs text-slate-400">Results recorded</div>
         </div>
       </div>
 
     </div>
+
   </div>
 </div>
 {% endblock %}
@@ -371,7 +333,9 @@ function switchTab(tab) {
   ['existing', 'crew', 'new'].forEach(t => {
     document.getElementById('panel-' + t).classList.toggle('hidden', t !== tab);
   });
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('tab-active', 'text-navy', 'border-b-2', 'border-navy'));
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.remove('tab-active', 'text-navy', 'border-b-2', 'border-navy');
+  });
   document.getElementById('tab-' + tab).classList.add('tab-active', 'text-navy', 'border-b-2', 'border-navy');
 }
 switchTab('existing');
@@ -386,14 +350,13 @@ function filterCrews() {
   sel.value = '';
 }
 
-// Live search filter for participant dropdown
 document.getElementById('p-search').addEventListener('input', function() {
   const q = this.value.toLowerCase();
   const sel = document.getElementById('p-select');
   let first = null;
   Array.from(sel.options).forEach(opt => {
     if (!opt.value) { opt.style.display = ''; return; }
-    const match = opt.dataset.name.includes(q);
+    const match = opt.dataset.name && opt.dataset.name.includes(q);
     opt.style.display = match ? '' : 'none';
     if (match && !first) first = opt;
   });

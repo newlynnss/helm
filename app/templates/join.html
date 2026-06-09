@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Join Event — Helm</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: {
+        navy: { DEFAULT:'#0c1b33', 600:'#0a1729' },
+        brass: { DEFAULT:'#c8982a', dark:'#9a7220' }
+      }}}
+    }
+  </script>
+  <style>
+    .input { display:block; width:100%; padding:0.75rem 1rem; border:1px solid #cbd5e1; border-radius:0.75rem; font-size:0.875rem; background:#fff; color:#1e293b; outline:none; transition:border-color .15s,box-shadow .15s; }
+    .input:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,0.15); }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-navy to-navy-800 flex items-center justify-center px-4 py-12">
+
+  <div class="w-full max-w-md">
+    <div class="text-center mb-8">
+      <div class="text-6xl mb-3">⚓</div>
+      <h1 class="text-3xl font-bold text-white">Helm</h1>
+      <p class="text-brass mt-1">Sea Scout Event Manager</p>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-2xl p-8">
+      <h2 class="text-xl font-bold text-navy mb-1">Join an Event</h2>
+      <p class="text-slate-500 text-sm mb-6">Enter your event code and group access code, or register a new group.</p>
+
+      {% if msg %}
+      <div class="mb-4 px-4 py-3 rounded-xl border flex items-start gap-2
+        {% if msg_type == 'error' %}bg-red-50 border-red-200 text-red-800{% else %}bg-blue-50 border-blue-200 text-blue-800{% endif %}">
+        <span class="flex-shrink-0">{% if msg_type == 'error' %}⚠️{% else %}ℹ️{% endif %}</span>
+        <span class="text-sm">{{ msg }}</span>
+      </div>
+      {% endif %}
+
+      {# Tabs #}
+      <div class="flex gap-2 mb-6" id="tab-btns">
+        <button type="button" onclick="showTab('login')" id="tab-login"
+          class="flex-1 py-2 rounded-xl text-sm font-semibold transition tab-btn-active">
+          I have a code
+        </button>
+        <button type="button" onclick="showTab('register')" id="tab-register"
+          class="flex-1 py-2 rounded-xl text-sm font-semibold transition tab-btn-inactive">
+          Register group
+        </button>
+      </div>
+
+      {# Login tab #}
+      <form id="form-login" method="post" action="/auth/join" class="space-y-4">
+        <input type="hidden" name="action" value="login">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Event Code</label>
+          <input name="event_code" type="text" required
+                 value="{{ prefill_event_code }}"
+                 placeholder="e.g. REGATTA25"
+                 class="input uppercase" autocomplete="off" autocapitalize="characters">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Group Access Code</label>
+          <input name="group_code" type="text" required
+                 placeholder="e.g. ABC-XYZ"
+                 class="input uppercase" autocomplete="off" autocapitalize="characters">
+          <p class="text-xs text-slate-400 mt-1">Provided by your event organiser</p>
+        </div>
+        <button type="submit"
+          class="w-full bg-navy hover:bg-navy-600 text-white font-semibold py-3 rounded-xl transition">
+          Join Event
+        </button>
+      </form>
+
+      {# Register tab (hidden by default unless self-reg enabled or event not yet looked up) #}
+      <form id="form-register" method="post" action="/auth/join" class="space-y-4 hidden">
+        <input type="hidden" name="action" value="register">
+        {% if event and not event.group_self_registration_enabled %}
+        <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-4 py-3 text-sm">
+          Self-registration is not enabled for this event. Contact your organiser for an access code.
+        </div>
+        {% endif %}
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Event Code</label>
+          <input name="event_code" type="text" required
+                 value="{{ prefill_event_code }}"
+                 placeholder="e.g. REGATTA25"
+                 class="input uppercase" autocomplete="off" autocapitalize="characters">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Group / Ship Name <span class="text-red-500">*</span></label>
+          <input name="group_name" type="text" required placeholder="e.g. 1st Anytown Sea Scouts" class="input">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Contact Name</label>
+          <input name="contact_name" type="text" placeholder="Leader's name" class="input">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Contact Email</label>
+          <input name="contact_email" type="email" placeholder="leader@example.com" class="input">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">District / Region</label>
+          <input name="district" type="text" placeholder="Optional" class="input">
+        </div>
+        <button type="submit"
+          class="w-full bg-brass hover:bg-brass-dark text-white font-semibold py-3 rounded-xl transition">
+          Register &amp; Get Access Code
+        </button>
+        <p class="text-xs text-slate-400 text-center">Your group access code will be shown after registration.</p>
+      </form>
+    </div>
+
+    <div class="mt-6 text-center">
+      <a href="/auth/login" class="text-sm text-white/60 hover:text-white transition">Staff / Organiser login →</a>
+    </div>
+  </div>
+
+  <style>
+    .tab-btn-active { background:#0c1b33; color:#fff; }
+    .tab-btn-inactive { background:#f1f5f9; color:#64748b; }
+    .tab-btn-inactive:hover { background:#e2e8f0; }
+  </style>
+  <script>
+    function showTab(tab) {
+      document.getElementById('form-login').classList.toggle('hidden', tab !== 'login');
+      document.getElementById('form-register').classList.toggle('hidden', tab !== 'register');
+      document.getElementById('tab-login').className = 'flex-1 py-2 rounded-xl text-sm font-semibold transition ' + (tab === 'login' ? 'tab-btn-active' : 'tab-btn-inactive');
+      document.getElementById('tab-register').className = 'flex-1 py-2 rounded-xl text-sm font-semibold transition ' + (tab === 'register' ? 'tab-btn-active' : 'tab-btn-inactive');
+    }
+    // Auto-uppercase event code inputs
+    document.querySelectorAll('input.uppercase').forEach(el => {
+      el.addEventListener('input', () => { el.value = el.value.toUpperCase(); });
+    });
+  </script>
+</body>
+</html>

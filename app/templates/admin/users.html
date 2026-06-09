@@ -21,7 +21,7 @@
       <div class="grid sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-medium text-slate-500 mb-1">Full Name</label>
-          <input type="text" name="full_name" class="input" placeholder="Scout Leader Name">
+          <input type="text" name="full_name" class="input" placeholder="Full Name">
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-500 mb-1">Username *</label>
@@ -38,9 +38,8 @@
         <div>
           <label class="block text-xs font-medium text-slate-500 mb-1">Role</label>
           <select name="role" class="input bg-white">
-            <option value="volunteer">🙋 Volunteer</option>
-            <option value="group_leader">🏅 Group Leader</option>
-            <option value="staff">👷 Event Staff</option>
+            <option value="race_marshal">🚣 Race Marshal</option>
+            <option value="event_manager">👷 Event Manager</option>
             <option value="organiser">📋 Event Organiser</option>
             <option value="admin">⚙️ Administrator</option>
           </select>
@@ -56,12 +55,12 @@
   <div class="bg-navy/5 border border-navy/10 rounded-2xl p-4 mb-5 text-xs text-slate-600">
     <p class="font-semibold text-slate-700 mb-2">Role Guide</p>
     <div class="grid sm:grid-cols-2 gap-x-6 gap-y-1">
-      <div>🙋 <strong>Volunteer</strong> — enters results; logs in with access code</div>
-      <div>🏅 <strong>Group Leader</strong> — views their group's results; access code login</div>
-      <div>👷 <strong>Event Staff</strong> — manages entries for assigned events</div>
-      <div>📋 <strong>Organiser</strong> — creates and runs events, assigns people</div>
-      <div>⚙️ <strong>Admin</strong> — full access to everything</div>
+      <div>🚣 <strong>Race Marshal</strong> — enters results for assigned races; logs in with event code + access code</div>
+      <div>👷 <strong>Event Manager</strong> — manages entries/results; event code + access code login</div>
+      <div>📋 <strong>Event Organiser</strong> — creates and runs events, assigns team; password login</div>
+      <div>⚙️ <strong>Admin</strong> — full access to everything; password login</div>
     </div>
+    <p class="mt-2 text-slate-400">Groups get their own access code on a per-event basis — they don't need user accounts.</p>
   </div>
 
   {# Search #}
@@ -88,14 +87,13 @@
           <tr class="user-row hover:bg-slate-50 transition"
             data-search="{{ (u.full_name or '') | lower }} {{ u.username | lower }} {{ u.email | lower }} {{ u.role | lower }}">
 
-            {# Name + username #}
             <td class="px-4 py-3">
               <div class="flex items-center gap-2.5">
                 <div class="w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold flex-shrink-0
                   {% if u.role == 'admin' %}bg-red-100 text-red-700
                   {% elif u.role == 'organiser' %}bg-blue-100 text-blue-700
-                  {% elif u.role == 'staff' %}bg-purple-100 text-purple-700
-                  {% elif u.role == 'group_leader' %}bg-amber-100 text-amber-700
+                  {% elif u.role == 'event_manager' %}bg-purple-100 text-purple-700
+                  {% elif u.role == 'race_marshal' %}bg-amber-100 text-amber-700
                   {% else %}bg-slate-100 text-slate-600{% endif %}">
                   {{ (u.full_name or u.username)[0].upper() }}
                 </div>
@@ -106,26 +104,23 @@
               </div>
             </td>
 
-            {# Email #}
             <td class="px-4 py-3 text-xs text-slate-500 hidden lg:table-cell">{{ u.email }}</td>
 
-            {# Role selector #}
             <td class="px-4 py-3">
               {% if u.id != current_user.id %}
               <form method="post" action="/admin/users/{{ u.id }}/role" class="inline">
                 <select name="role" onchange="this.form.submit()"
                   class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-navy/30 cursor-pointer">
-                  {% for r, label in [('volunteer','🙋 Volunteer'),('group_leader','🏅 Group Leader'),('staff','👷 Staff'),('organiser','📋 Organiser'),('admin','⚙️ Admin')] %}
+                  {% for r, label in [('race_marshal','🚣 Race Marshal'),('event_manager','👷 Event Manager'),('organiser','📋 Organiser'),('admin','⚙️ Admin')] %}
                   <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ label }}</option>
                   {% endfor %}
                 </select>
               </form>
               {% else %}
-              <span class="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-1 rounded-lg">{{ u.role }} (you)</span>
+              <span class="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-1 rounded-lg">{{ u.role.replace('_',' ') }} (you)</span>
               {% endif %}
             </td>
 
-            {# Access code #}
             <td class="px-4 py-3">
               {% if u.access_code %}
               <div class="flex items-center gap-1.5">
@@ -137,19 +132,18 @@
                 </form>
               </div>
               {% else %}
-              {% if u.role in ['volunteer', 'group_leader'] %}
+              {% if u.role in ['race_marshal', 'event_manager'] %}
               <form method="post" action="/admin/users/{{ u.id }}/generate-code">
                 <button class="text-xs text-navy hover:text-navy-600 border border-navy/20 hover:border-navy/40 px-3 py-1.5 rounded-lg transition font-medium">
                   Generate Code
                 </button>
               </form>
               {% else %}
-              <span class="text-xs text-slate-300">—</span>
+              <span class="text-xs text-slate-300">password login</span>
               {% endif %}
               {% endif %}
             </td>
 
-            {# Status toggle #}
             <td class="px-4 py-3">
               {% if u.id != current_user.id %}
               <form method="post" action="/admin/users/{{ u.id }}/toggle">
@@ -164,24 +158,13 @@
               {% endif %}
             </td>
 
-            {# Actions #}
             <td class="px-4 py-3">
-              <div class="flex items-center gap-2">
-                {% if u.id != current_user.id %}
-                <button onclick="showResetForm({{ u.id }}, '{{ u.username }}')"
-                  class="text-xs text-slate-500 hover:text-navy border border-slate-200 hover:border-navy/30 px-2.5 py-1.5 rounded-lg transition">
-                  🔑 Reset PW
-                </button>
-                {% endif %}
-
-                {# Group assignment for group leaders #}
-                {% if u.role == 'group_leader' %}
-                <button onclick="showGroupForm({{ u.id }}, '{{ u.username }}', {{ u.group_id or 'null' }})"
-                  class="text-xs text-amber-700 hover:text-amber-800 border border-amber-200 hover:border-amber-400 px-2.5 py-1.5 rounded-lg transition">
-                  ⛵ Set Group
-                </button>
-                {% endif %}
-              </div>
+              {% if u.id != current_user.id %}
+              <button onclick="showResetForm({{ u.id }}, '{{ u.username }}')"
+                class="text-xs text-slate-500 hover:text-navy border border-slate-200 hover:border-navy/30 px-2.5 py-1.5 rounded-lg transition">
+                🔑 Reset PW
+              </button>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}
@@ -190,12 +173,10 @@
     </div>
   </div>
 
-  {# Tip about access codes #}
   <div class="mt-4 bg-brass/10 border border-brass/20 rounded-xl p-4 text-xs text-slate-600">
-    <strong class="text-slate-700">Access Codes:</strong> Generate a code for Volunteers and Group Leaders.
-    They visit <strong>/auth/join</strong> and type their code — no password required.
-    Share codes via your usual communication channels.
-    Codes can be regenerated at any time; the old code stops working immediately.
+    <strong class="text-slate-700">Access Codes:</strong> Race Marshals and Event Managers log in using their
+    <strong>event code</strong> (set on the event) + their personal <strong>access code</strong>.
+    Generate codes here or from the event's Team page.
   </div>
 </div>
 
@@ -210,27 +191,6 @@
       <div class="flex gap-2 pt-1">
         <button type="submit" class="flex-1 bg-navy hover:bg-navy-600 text-white font-semibold py-3 rounded-xl transition text-sm">Set Password</button>
         <button type="button" onclick="document.getElementById('reset-pw-modal').classList.add('hidden')"
-          class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl transition text-sm">Cancel</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-{# Set group modal #}
-<div id="set-group-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
-    <h2 class="font-bold text-slate-800 mb-1">Assign Group</h2>
-    <p class="text-sm text-slate-500 mb-4">For: <span id="group-username" class="font-medium text-slate-700"></span></p>
-    <form id="set-group-form" method="post" class="space-y-3">
-      <select name="group_id" class="input bg-white">
-        <option value="">— No group —</option>
-        {% for g in groups %}
-        <option value="{{ g.id }}" class="group-option">{{ g.name }}{% if g.district %} ({{ g.district }}){% endif %}</option>
-        {% endfor %}
-      </select>
-      <div class="flex gap-2 pt-1">
-        <button type="submit" class="flex-1 bg-navy hover:bg-navy-600 text-white font-semibold py-3 rounded-xl transition text-sm">Save</button>
-        <button type="button" onclick="document.getElementById('set-group-modal').classList.add('hidden')"
           class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3 rounded-xl transition text-sm">Cancel</button>
       </div>
     </form>
@@ -253,21 +213,8 @@ function showResetForm(userId, username) {
   document.getElementById('reset-pw-modal').classList.remove('hidden');
 }
 
-function showGroupForm(userId, username, currentGroupId) {
-  document.getElementById('group-username').textContent = username;
-  document.getElementById('set-group-form').action = '/admin/users/' + userId + '/set-group';
-  if (currentGroupId) {
-    const sel = document.querySelector('#set-group-form select');
-    sel.value = currentGroupId;
-  }
-  document.getElementById('set-group-modal').classList.remove('hidden');
-}
-
-// Close modals on backdrop click
-['reset-pw-modal','set-group-modal'].forEach(id => {
-  document.getElementById(id).addEventListener('click', function(e) {
-    if (e.target === this) this.classList.add('hidden');
-  });
+document.getElementById('reset-pw-modal').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.add('hidden');
 });
 </script>
 {% endblock %}

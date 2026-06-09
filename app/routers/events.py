@@ -4,10 +4,9 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..auth import get_current_user, hash_password
-from ..models import Event, EventAssignment, Race, User, Entry, Result, BroadcastMessage, Crew, Participant
-from ..auth import generate_access_code
-from ..dependencies import get_flash, flash_url
+from ..auth import get_current_user, hash_password, generate_access_code, get_session_context
+from ..models import Event, EventAssignment, Race, User, Entry, Result, BroadcastMessage, Group
+from ..dependencies import get_flash, flash_url, get_user_event_ids
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
 
@@ -15,7 +14,7 @@ router = APIRouter(prefix="/events", tags=["events"])
 
 
 def _base(request, db, **kw):
-    return {"request": request, "current_user": get_current_user(request, db), **kw}
+    return {"request": request, **get_session_context(request, db), **kw}
 
 
 def _notify_user(user_id: int, notif_type: str, event_name: str, message: str):
@@ -35,9 +34,19 @@ def _can_manage_event(user: User, event: Event) -> bool:
     return False
 
 
-def _is_event_staff(user: User, event: Event) -> bool:
+def _can_staff_event(user: User, event: Event) -> bool:
+    """event_manager can manage groups/entries/results but not the schedule."""
+    if _can_manage_event(user, event):
+        return True
     for a in event.assignments:
-        if a.user_id == user.id:
+        if a.user_id == user.id and a.assignment_role in ("event_manager", "race_marshal"):
+            return True
+    return False
+
+
+def _is_event_manager(user: User, event: Event) -> bool:
+    for a in event.assignments:
+        if a.user_id == user.id and a.assignment_role == "event_manager":
             return True
     return False
 
@@ -48,40 +57,12 @@ def list_events(request: Request, db: Session = Depends(get_db)):
     if not user:
         return RedirectResponse("/auth/login", status_code=302)
 
-    from ..dependencies import get_event_group_ids, get_user_event_ids
     q = db.query(Event).options(joinedload(Event.organiser))
     if user.role == "organiser":
         q = q.filter(Event.id.in_(get_user_event_ids(user, db)))
-    elif user.role == "staff":
+    elif user.role in ("event_manager", "race_marshal"):
         assigned_ids = [a.event_id for a in user.event_assignments]
         q = q.filter(Event.id.in_(assigned_ids))
-    elif user.role == "volunteer":
-        assigned_ids = [a.event_id for a in user.event_assignments]
-        q = q.filter(Event.status.in_(["published", "active", "completed"]),
-                     Event.id.in_(assigned_ids))
-    elif user.role == "group_leader":
-        # Only show published/active/completed events where this group has entries
-        all_event_ids = [e.id for e in db.query(Event.id).all()]
-        if all_event_ids and user.group_id:
-            # Find events that have entries from this group
-            from ..models import Entry, Race
-            event_ids_with_entries = db.query(Race.event_id).join(
-                Entry, Entry.race_id == Race.id
-            ).filter(
-                Entry.group_id == user.group_id
-            ).union(
-                db.query(Race.event_id).join(Entry, Entry.race_id == Race.id).join(
-                    Crew, Entry.crew_id == Crew.id
-                ).filter(Crew.group_id == user.group_id),
-                db.query(Race.event_id).join(Entry, Entry.race_id == Race.id).join(
-                    Participant, Entry.participant_id == Participant.id
-                ).filter(Participant.group_id == user.group_id),
-            ).all()
-            gl_event_ids = [row[0] for row in event_ids_with_entries]
-        else:
-            gl_event_ids = []
-        q = q.filter(Event.status.in_(["published", "active", "completed"]),
-                     Event.id.in_(gl_event_ids))
     events = q.order_by(Event.start_date.desc()).all()
 
     return templates.TemplateResponse(
@@ -106,6 +87,8 @@ def create_event(
     location: str = Form(""),
     start_date: str = Form(...),
     end_date: str = Form(...),
+    event_code: str = Form(""),
+    group_self_registration_enabled: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -121,6 +104,20 @@ def create_event(
             {**_base(request, db), "msg": "Invalid dates", "msg_type": "error"},
         )
 
+    # Validate event code if provided
+    code = event_code.strip().upper() or None
+    if code:
+        if len(code) > 25 or not code.replace("-", "").isalnum():
+            return templates.TemplateResponse(
+                "events/create.html",
+                {**_base(request, db), "msg": "Event code must be alphanumeric, max 25 characters", "msg_type": "error"},
+            )
+        if db.query(Event).filter(Event.event_code == code).first():
+            return templates.TemplateResponse(
+                "events/create.html",
+                {**_base(request, db), "msg": f"Event code '{code}' is already in use", "msg_type": "error"},
+            )
+
     event = Event(
         name=name,
         description=description,
@@ -129,6 +126,8 @@ def create_event(
         end_date=ed,
         organiser_id=user.id,
         status="draft",
+        event_code=code,
+        group_self_registration_enabled=bool(group_self_registration_enabled),
     )
     db.add(event)
     db.commit()
@@ -153,14 +152,15 @@ def event_detail(event_id: int, request: Request, db: Session = Depends(get_db))
         raise HTTPException(404, "Event not found")
 
     can_manage = _can_manage_event(user, event)
-    is_staff = _is_event_staff(user, event)
+    is_manager = _is_event_manager(user, event)
 
-    # entry/result counts per race
     race_stats = {}
     for race in event.races:
         entries = db.query(Entry).filter(Entry.race_id == race.id).count()
         results = db.query(Result).join(Entry).filter(Entry.race_id == race.id).count()
         race_stats[race.id] = {"entries": entries, "results": results}
+
+    group_count = db.query(Group).filter(Group.event_id == event_id).count()
 
     return templates.TemplateResponse(
         "events/detail.html",
@@ -168,8 +168,9 @@ def event_detail(event_id: int, request: Request, db: Session = Depends(get_db))
             **_base(request, db),
             "event": event,
             "can_manage": can_manage,
-            "is_staff": is_staff,
+            "is_manager": is_manager,
             "race_stats": race_stats,
+            "group_count": group_count,
             **get_flash(request),
         },
     )
@@ -196,6 +197,8 @@ def edit_event(
     start_date: str = Form(...),
     end_date: str = Form(...),
     status: str = Form(...),
+    event_code: str = Form(""),
+    group_self_registration_enabled: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -203,16 +206,29 @@ def edit_event(
     if not event or not user or not _can_manage_event(user, event):
         return RedirectResponse("/events", status_code=302)
 
+    code = event_code.strip().upper() or None
+    if code and code != event.event_code:
+        if len(code) > 25 or not code.replace("-", "").isalnum():
+            return RedirectResponse(
+                flash_url(f"/events/{event_id}/edit", "Event code must be alphanumeric, max 25 characters", "error"),
+                status_code=303,
+            )
+        if db.query(Event).filter(Event.event_code == code, Event.id != event_id).first():
+            return RedirectResponse(
+                flash_url(f"/events/{event_id}/edit", f"Event code '{code}' is already in use", "error"),
+                status_code=303,
+            )
+
     event.name = name
     event.description = description
     event.location = location
     event.start_date = date.fromisoformat(start_date)
     event.end_date = date.fromisoformat(end_date)
     event.status = status
+    event.event_code = code
+    event.group_self_registration_enabled = bool(group_self_registration_enabled)
     db.commit()
-    return RedirectResponse(
-        flash_url(f"/events/{event_id}", "Event updated"), status_code=303
-    )
+    return RedirectResponse(flash_url(f"/events/{event_id}", "Event updated"), status_code=303)
 
 
 @router.post("/{event_id}/delete")
@@ -226,8 +242,10 @@ def delete_event(event_id: int, request: Request, db: Session = Depends(get_db))
     return RedirectResponse(flash_url("/events", "Event deleted"), status_code=303)
 
 
-@router.get("/{event_id}/staff", response_class=HTMLResponse)
-def event_staff_page(event_id: int, request: Request, db: Session = Depends(get_db)):
+# ── Team / Staff management ─────────────────────────────────────────────────
+
+@router.get("/{event_id}/team", response_class=HTMLResponse)
+def event_team_page(event_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     event = db.query(Event).options(
         joinedload(Event.assignments).joinedload(EventAssignment.user)
@@ -235,41 +253,18 @@ def event_staff_page(event_id: int, request: Request, db: Session = Depends(get_
     if not event or not user or not _can_manage_event(user, event):
         return RedirectResponse(f"/events/{event_id}", status_code=302)
 
-    assigned_ids = {a.user_id for a in event.assignments}
-    if user.role == "admin":
-        # Admin can see all active users
-        all_users = db.query(User).filter(User.is_active == True).order_by(User.full_name).all()
-    else:
-        # Organiser can only see users from their own events (not the full system)
-        from ..dependencies import get_user_event_ids
-        from ..models import EventAssignment as EA
-        organiser_event_ids = get_user_event_ids(user, db) or []
-        user_ids_in_events = {
-            row[0] for row in db.query(EA.user_id).filter(EA.event_id.in_(organiser_event_ids)).all()
-        }
-        user_ids_in_events.discard(user.id)
-        all_users = db.query(User).filter(
-            User.is_active == True, User.id.in_(user_ids_in_events)
-        ).order_by(User.full_name).all()
-    available_users = [u for u in all_users if u.id not in assigned_ids]
-
-    from ..models import Group
-    groups = db.query(Group).order_by(Group.name).all()
-
     return templates.TemplateResponse(
-        "events/staff.html",
+        "events/team.html",
         {
             **_base(request, db),
             "event": event,
-            "available_users": available_users,
-            "groups": groups,
             **get_flash(request),
         },
     )
 
 
-@router.post("/{event_id}/staff/add")
-def add_staff(
+@router.post("/{event_id}/team/add")
+def add_team_member(
     event_id: int,
     request: Request,
     user_id: int = Form(...),
@@ -288,24 +283,18 @@ def add_staff(
         db.add(EventAssignment(event_id=event_id, user_id=user_id, assignment_role=assignment_role))
         db.commit()
         if user_id != user.id:
-            _notify_user(
-                user_id, "assigned", event.name,
-                f"You've been assigned to {event.name} as {assignment_role}."
-            )
+            _notify_user(user_id, "assigned", event.name,
+                         f"You've been assigned to {event.name} as {assignment_role.replace('_', ' ')}.")
 
-    return RedirectResponse(
-        flash_url(f"/events/{event_id}/staff", "User assigned"), status_code=303
-    )
+    return RedirectResponse(flash_url(f"/events/{event_id}/team", "User assigned"), status_code=303)
 
 
-@router.post("/{event_id}/staff/create-volunteer")
-def create_volunteer(
+@router.post("/{event_id}/team/create")
+def create_team_member(
     event_id: int,
     request: Request,
     full_name: str = Form(...),
-    assignment_role: str = Form("volunteer"),
-    group_id: str = Form(""),
-    new_group_name: str = Form(""),
+    assignment_role: str = Form("race_marshal"),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -313,7 +302,6 @@ def create_volunteer(
     if not event or not user or not _can_manage_event(user, event):
         return RedirectResponse(f"/events/{event_id}", status_code=302)
 
-    # Generate a unique username from the name
     base = full_name.lower().replace(" ", ".")[:20]
     username = base
     counter = 1
@@ -321,49 +309,32 @@ def create_volunteer(
         username = f"{base}{counter}"
         counter += 1
 
-    # Generate unique access code
-    code = generate_access_code()
-    while db.query(User).filter(User.access_code == code).first():
-        code = generate_access_code()
-
-    # For group leaders, resolve or create the linked group
-    resolved_group_id = None
-    if assignment_role == "group_leader":
-        if new_group_name.strip():
-            from ..models import Group
-            grp = Group(name=new_group_name.strip())
-            db.add(grp)
-            db.flush()
-            resolved_group_id = grp.id
-        elif group_id.strip():
-            resolved_group_id = int(group_id)
+    code = generate_access_code(db)
 
     new_user = User(
         username=username,
         email=f"{username}@helm.local",
         full_name=full_name,
-        password_hash=hash_password(generate_access_code()),  # unusable password
+        password_hash=hash_password(generate_access_code()),
         role=assignment_role,
         access_code=code,
-        group_id=resolved_group_id,
     )
     db.add(new_user)
     db.flush()
 
-    # Group leaders are linked to event via assignment so they appear in the staff list,
-    # but their event role is "group_leader"
     db.add(EventAssignment(event_id=event_id, user_id=new_user.id, assignment_role=assignment_role))
     db.commit()
 
-    extra = f" (group: {new_group_name.strip()})" if new_group_name.strip() else ""
+    label = "Event Manager" if assignment_role == "event_manager" else "Race Marshal"
     return RedirectResponse(
-        flash_url(f"/events/{event_id}/staff", f"{full_name} created{extra} — access code: {code}"),
+        flash_url(f"/events/{event_id}/team",
+                  f"{full_name} created as {label} — access code: {code}"),
         status_code=303,
     )
 
 
-@router.post("/{event_id}/staff/{assignment_id}/remove")
-def remove_staff(
+@router.post("/{event_id}/team/{assignment_id}/remove")
+def remove_team_member(
     event_id: int,
     assignment_id: int,
     request: Request,
@@ -382,16 +353,118 @@ def remove_staff(
         db.delete(a)
         db.commit()
         if removed_user_id != user.id:
-            _notify_user(
-                removed_user_id, "removed", event.name,
-                f"You've been removed from {event.name}."
-            )
+            _notify_user(removed_user_id, "removed", event.name,
+                         f"You've been removed from {event.name}.")
+    return RedirectResponse(flash_url(f"/events/{event_id}/team", "User removed"), status_code=303)
+
+
+# ── Organiser invite ────────────────────────────────────────────────────────
+
+@router.post("/{event_id}/invite-organiser")
+def invite_organiser(
+    event_id: int,
+    request: Request,
+    email: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    user = get_current_user(request, db)
+    event = db.query(Event).filter(Event.id == event_id).first()
+    if not event or not user or not _can_manage_event(user, event):
+        return RedirectResponse(f"/events/{event_id}", status_code=302)
+
+    invitee = db.query(User).filter(User.email == email.strip(), User.role == "organiser").first()
+    if not invitee:
+        return RedirectResponse(
+            flash_url(f"/events/{event_id}/team",
+                      f"No organiser found with email '{email}'", "error"),
+            status_code=303,
+        )
+
+    existing = db.query(EventAssignment).filter(
+        EventAssignment.event_id == event_id, EventAssignment.user_id == invitee.id
+    ).first()
+    if not existing:
+        db.add(EventAssignment(event_id=event_id, user_id=invitee.id, assignment_role="organiser"))
+        db.commit()
+        _notify_user(invitee.id, "assigned", event.name,
+                     f"You've been invited to collaborate on {event.name}.")
+
     return RedirectResponse(
-        flash_url(f"/events/{event_id}/staff", "User removed"), status_code=303
+        flash_url(f"/events/{event_id}/team", f"Invited {invitee.full_name or invitee.email}"),
+        status_code=303,
     )
 
 
-# ── Broadcast messages ─────────────────────────────────────────────────────
+# ── Groups within event ─────────────────────────────────────────────────────
+
+@router.get("/{event_id}/groups", response_class=HTMLResponse)
+def event_groups(event_id: int, request: Request, db: Session = Depends(get_db)):
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/auth/login", status_code=302)
+
+    event = db.query(Event).filter(Event.id == event_id).first()
+    if not event:
+        raise HTTPException(404)
+
+    if user.role not in ("admin", "organiser", "event_manager") and not _can_staff_event(user, event):
+        raise HTTPException(403)
+
+    groups = db.query(Group).options(
+        joinedload(Group.scouts),
+        joinedload(Group.crews),
+    ).filter(Group.event_id == event_id).order_by(Group.name).all()
+
+    return templates.TemplateResponse(
+        "groups/list.html",
+        {**_base(request, db), "event": event, "groups": groups, **get_flash(request)},
+    )
+
+
+@router.post("/{event_id}/groups/create")
+def create_group(
+    event_id: int,
+    request: Request,
+    name: str = Form(...),
+    district: str = Form(""),
+    region: str = Form(""),
+    contact_name: str = Form(""),
+    contact_email: str = Form(""),
+    generate_code: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    user = get_current_user(request, db)
+    event = db.query(Event).filter(Event.id == event_id).first()
+    if not event or not user:
+        return RedirectResponse(f"/events/{event_id}/groups", status_code=302)
+    if user.role not in ("admin", "organiser") and not _can_staff_event(user, event):
+        raise HTTPException(403)
+
+    from ..auth import generate_group_access_code
+    code = generate_group_access_code(event_id, db) if generate_code else None
+
+    g = Group(
+        event_id=event_id,
+        name=name.strip(),
+        district=district.strip(),
+        region=region.strip(),
+        contact_name=contact_name.strip(),
+        contact_email=contact_email.strip(),
+        group_access_code=code,
+    )
+    db.add(g)
+    db.commit()
+    db.refresh(g)
+
+    msg = f"Group '{name}' created"
+    if code:
+        msg += f" — access code: {code}"
+    return RedirectResponse(
+        flash_url(f"/events/{event_id}/groups/{g.id}", msg), status_code=303
+    )
+
+
+# ── Broadcast ───────────────────────────────────────────────────────────────
 
 @router.post("/{event_id}/broadcast")
 def send_broadcast(
@@ -421,31 +494,10 @@ def send_broadcast(
         "event_name": event.name,
         "message": message.strip(),
         "from": user.full_name or user.username,
-        "target_role": role,  # None means everyone
+        "target_role": role,
     })
 
-    audience = f"all {role}s" if role else "all connected users"
+    audience = f"all {role.replace('_', ' ')}s" if role else "all connected users"
     return RedirectResponse(
-        flash_url(f"/events/{event_id}", f"Message sent to {audience}"),
-        status_code=303,
+        flash_url(f"/events/{event_id}", f"Message sent to {audience}"), status_code=303,
     )
-
-
-@router.get("/{event_id}/messages")
-def event_messages(event_id: int, request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if not user:
-        return RedirectResponse("/auth/login", status_code=302)
-    msgs = db.query(BroadcastMessage).filter(
-        BroadcastMessage.event_id == event_id
-    ).order_by(BroadcastMessage.created_at.desc()).limit(50).all()
-    from fastapi.responses import JSONResponse
-    return JSONResponse([
-        {
-            "id": m.id,
-            "message": m.message,
-            "from": m.sender.full_name or m.sender.username if m.sender else "?",
-            "at": m.created_at.isoformat() if m.created_at else "",
-        }
-        for m in msgs
-    ])

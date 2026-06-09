@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Scout Safety List — {{ event.name }} — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-4xl mx-auto space-y-5">
+
+  {# Header #}
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <a href="/events/{{ event.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+      <div>
+        <h1 class="text-xl font-bold text-slate-800">Scout Safety List</h1>
+        <p class="text-sm text-slate-400">{{ event.name }}</p>
+      </div>
+    </div>
+    <button onclick="location.reload()" class="text-sm border border-slate-200 bg-white hover:border-navy text-slate-600 px-4 py-2 rounded-xl transition">
+      🔄 Refresh
+    </button>
+  </div>
+
+  {# Flash messages #}
+  {% if flash_message %}
+  <div class="rounded-xl px-4 py-3 text-sm font-medium
+    {% if flash_type == 'error' %}bg-red-50 text-red-700 border border-red-200
+    {% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+    {{ flash_message }}
+  </div>
+  {% endif %}
+
+  {# Status legend + OUT count #}
+  <div class="card p-4">
+    <div class="flex flex-wrap items-center gap-4 text-sm">
+      {% if total_out > 0 %}
+      <div class="flex items-center gap-2 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <span class="text-xl">🟠</span>
+        <span class="font-bold text-red-700">{{ total_out }} on the water</span>
+      </div>
+      {% else %}
+      <div class="flex items-center gap-2 text-emerald-600 font-medium">
+        <span class="text-lg">✅</span> All scouts accounted for ashore
+      </div>
+      {% endif %}
+      <div class="flex flex-wrap gap-3 text-xs text-slate-500 ml-auto">
+        <span>🟠 OUT (on water)</span>
+        <span>⏳ Up next</span>
+        <span>⚓ Ashore</span>
+        <span>🔗 On loan</span>
+      </div>
+    </div>
+  </div>
+
+  {# Per-group lists #}
+  {% for gd in group_data %}
+  {% set group = gd.group %}
+  {% set scouts = gd.scouts %}
+  {% set group_out = scouts | selectattr('status', 'equalto', 'out') | list | length %}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-3 border-b border-slate-100 flex items-center justify-between
+      {% if group_out > 0 %}bg-red-50{% endif %}">
+      <div class="flex items-center gap-3">
+        <a href="/events/{{ event.id }}/groups/{{ group.id }}" class="font-semibold text-slate-800 hover:text-navy transition">
+          {{ group.name }}
+        </a>
+        {% if group.district %}
+        <span class="text-xs text-slate-400">{{ group.district }}</span>
+        {% endif %}
+      </div>
+      <div class="flex items-center gap-2 text-sm">
+        {% if group_out > 0 %}
+        <span class="font-semibold text-red-600">🟠 {{ group_out }} out</span>
+        {% endif %}
+        <span class="text-slate-400 text-xs">{{ scouts | length }} scouts</span>
+      </div>
+    </div>
+
+    <div class="divide-y divide-slate-50">
+      {% for sd in scouts | sort(attribute='scout.full_name') %}
+      {% set s = sd.scout %}
+      {% set status = sd.status %}
+      <div class="px-5 py-2.5 flex items-center gap-3
+        {% if status == 'out' %}bg-red-50/50{% endif %}">
+        <span class="text-lg flex-shrink-0">
+          {% if 'loaned_from' in sd %}🔗
+          {% elif status == 'out' %}🟠
+          {% elif status == 'next' %}⏳
+          {% else %}⚓{% endif %}
+        </span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-medium text-slate-800">{{ s.full_name }}</span>
+            {% if 'loaned_from' in sd %}
+            <span class="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full">loan from {{ sd.loaned_from.name }}</span>
+            {% endif %}
+            {% if status == 'out' %}
+            <span class="text-xs bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">OUT</span>
+            {% endif %}
+          </div>
+          {% if status == 'out' and sd.current_entry %}
+          <div class="text-xs text-red-600 mt-0.5">
+            {{ sd.current_entry.race.name }} — {{ sd.current_entry.race_class.name }}
+          </div>
+          {% elif status == 'next' and sd.next_entry %}
+          <div class="text-xs text-amber-600 mt-0.5">
+            Up next: {{ sd.next_entry.race.name }} — {{ sd.next_entry.race_class.name }}
+          </div>
+          {% endif %}
+        </div>
+        {% if s.date_of_birth %}
+        <div class="text-xs text-slate-300 flex-shrink-0 hidden sm:block">
+          {{ s.date_of_birth.strftime('%d %b %Y') }}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card p-10 text-center text-slate-400">
+    <div class="text-4xl mb-3">🏕️</div>
+    <p class="text-sm">No scouts registered yet.</p>
+  </div>
+  {% endfor %}
+
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+// Auto-refresh every 30s when any race is active (page will reload itself)
+const hasActive = {{ 'true' if total_out > 0 else 'false' }};
+if (hasActive) {
+  setTimeout(() => location.reload(), 30000);
+}
+</script>
+{% endblock %}

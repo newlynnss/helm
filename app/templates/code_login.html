@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1b33">
+  <link rel="manifest" href="/static/manifest.json">
+  <title>Access Code Login — Helm</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config={theme:{extend:{colors:{navy:{DEFAULT:'#0c1b33',600:'#0a1729'},brass:{DEFAULT:'#c8982a'}}}}}</script>
+  <style>
+    .input { display:block; width:100%; padding:0.75rem 1rem; border:1px solid #cbd5e1; border-radius:0.75rem; font-size:0.875rem; background:#fff; color:#1e293b; outline:none; transition:border-color .15s,box-shadow .15s; }
+    .input:focus { border-color:#0c1b33; box-shadow:0 0 0 3px rgba(12,27,51,0.15); }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-[#0c1b33] via-[#1a3250] to-[#0c2a40] flex items-center justify-center p-4">
+  <div class="w-full max-w-sm">
+
+    <div class="text-center mb-8">
+      <div class="text-6xl mb-3">🔑</div>
+      <h1 class="text-3xl font-bold text-white tracking-wide">Helm</h1>
+      <p class="text-[#c8982a] text-sm mt-1">Event Manager / Race Marshal Login</p>
+    </div>
+
+    {% if msg %}
+    <div class="mb-4 px-4 py-3 rounded-xl text-sm
+      {% if msg_type == 'error' %}bg-red-500/20 text-red-200 border border-red-500/30
+      {% else %}bg-blue-500/20 text-blue-200 border border-blue-500/30{% endif %}">
+      {{ msg }}
+    </div>
+    {% endif %}
+
+    <div class="bg-white rounded-2xl shadow-2xl p-6">
+      <form method="post" action="/auth/code-login" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Event Code</label>
+          <input name="event_code" type="text" required
+                 value="{{ entered_event_code or '' }}"
+                 placeholder="e.g. REGATTA25"
+                 class="input uppercase" autocomplete="off" autocapitalize="characters">
+          <p class="text-xs text-slate-400 mt-1">Provided by the event organiser</p>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Your Access Code</label>
+          <input name="access_code" type="text" required
+                 value="{{ entered_code or '' }}"
+                 placeholder="e.g. ABC-XYZ"
+                 class="input uppercase" autocomplete="off" autocapitalize="characters">
+        </div>
+        <button type="submit"
+          class="w-full bg-[#0c1b33] hover:bg-[#0a1729] text-white font-semibold py-3.5 rounded-xl transition active:scale-95 text-sm">
+          Sign In →
+        </button>
+      </form>
+    </div>
+
+    <div class="mt-6 text-center">
+      <a href="/auth/login" class="text-white/50 hover:text-white transition text-sm">← Back to sign-in options</a>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll('input.uppercase').forEach(el => {
+      el.addEventListener('input', () => { el.value = el.value.toUpperCase(); });
+    });
+  </script>
+</body>
+</html>

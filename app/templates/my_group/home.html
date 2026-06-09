@@ -1,0 +1,372 @@
+{% extends "base.html" %}
+{% block title %}My Group — {{ group.name }} — Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto space-y-6">
+
+  {# Header #}
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">{{ group.name }}</h1>
+      {% if event %}<p class="text-slate-400 text-sm mt-0.5">{{ event.name }}</p>{% endif %}
+    </div>
+    {% if current_group and current_group.group_access_code %}
+    <div class="bg-brass/10 border border-brass/30 rounded-xl px-4 py-2 text-center flex-shrink-0">
+      <div class="text-xs text-slate-500 mb-0.5">Your access code</div>
+      <div class="font-bold text-brass text-lg tracking-widest">{{ current_group.group_access_code }}</div>
+      <div class="text-xs text-slate-400">Save this — you'll need it to log back in</div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Stats bar #}
+  <div class="grid grid-cols-3 gap-3">
+    <div class="card p-4 text-center">
+      <div class="text-2xl font-bold text-navy">{{ group.scouts | length }}{% if active_loans_in %}+{{ active_loans_in | length }}{% endif %}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Scouts</div>
+    </div>
+    <div class="card p-4 text-center">
+      <div class="text-2xl font-bold text-navy">{{ group.crews | length }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Crews</div>
+    </div>
+    <div class="card p-4 text-center">
+      <div class="text-2xl font-bold text-navy">{{ entries | length }}</div>
+      <div class="text-xs text-slate-500 mt-0.5">Entries</div>
+    </div>
+  </div>
+
+  {# Safety status summary #}
+  {% set out_count = scout_statuses.values() | selectattr(0, 'equalto', 'out') | list | length %}
+  {% if out_count > 0 %}
+  <div class="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3">
+    <span class="text-2xl">🟠</span>
+    <div>
+      <div class="font-semibold text-red-700">{{ out_count }} Scout{{ 's' if out_count != 1 }} currently on the water</div>
+      <div class="text-xs text-red-500 mt-0.5">See scout list below</div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# ── RACE ENTRIES ── #}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h2 class="font-semibold text-slate-800">Race Entries</h2>
+      {% if available_races %}
+      <button onclick="toggleSection('enter-race')" class="btn-primary text-sm py-2 px-4">+ Enter a Race</button>
+      {% endif %}
+    </div>
+
+    {# Entry registration form #}
+    {% if available_races %}
+    <div id="enter-race" class="hidden bg-slate-50 border-b border-slate-100 p-5">
+      <h3 class="text-sm font-semibold text-slate-700 mb-4">Enter a Race or Activity</h3>
+      <form method="post" action="/my-group/enter" class="space-y-4" id="entry-form">
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Race / Activity *</label>
+            <select name="race_id" id="race-select" required class="input bg-white" onchange="updateClasses()">
+              <option value="">— select race —</option>
+              {% for rd in available_races %}
+              <option value="{{ rd.race.id }}">
+                {{ rd.race.name }}
+                {% if rd.race.slot %}· {{ rd.race.slot.short_label }}{% elif rd.race.race_date %} · {{ rd.race.race_date.strftime('%d %b') }}{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">Class *</label>
+            <select name="class_id" id="class-select" required class="input bg-white">
+              <option value="">— pick race first —</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-2">Entry Type *</label>
+          <div class="flex flex-wrap gap-2">
+            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
+              <input type="radio" name="entry_type" value="individual" class="accent-navy" onchange="toggleEntryFields()">
+              👤 Individual Scout
+            </label>
+            {% if group.crews %}
+            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
+              <input type="radio" name="entry_type" value="crew" class="accent-navy" onchange="toggleEntryFields()">
+              🛶 Crew
+            </label>
+            {% endif %}
+            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
+              <input type="radio" name="entry_type" value="group" class="accent-navy" onchange="toggleEntryFields()">
+              ⛵ Whole Group
+            </label>
+          </div>
+        </div>
+
+        <div id="scout-field" class="hidden">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Scout *</label>
+          <select name="scout_id" class="input bg-white">
+            <option value="">— select scout —</option>
+            {% for s in all_scouts_for_entry | sort(attribute='full_name') %}
+            <option value="{{ s.id }}">{{ s.full_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div id="crew-field" class="hidden">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Crew *</label>
+          <select name="crew_id" class="input bg-white">
+            <option value="">— select crew —</option>
+            {% for crew in group.crews | sort(attribute='name') %}
+            <option value="{{ crew.id }}">{{ crew.name }}
+              {% set members = crew.memberships | list %}
+              ({{ members | length }} member{{ 's' if members | length != 1 }})
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="flex gap-3">
+          <button type="submit" class="btn-primary text-sm py-2.5 px-6">Enter Race ✓</button>
+          <button type="button" onclick="toggleSection('enter-race')" class="text-sm py-2.5 px-4 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition">Cancel</button>
+        </div>
+      </form>
+    </div>
+    {% endif %}
+
+    {# Entries list #}
+    {% if entries %}
+    <div class="divide-y divide-slate-50">
+      {% for entry in entries | sort(attribute='race.sort_order') %}
+      {% set race = entry.race %}
+      {% set rc = entry.race_class %}
+      <div class="px-5 py-3 flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="text-lg mt-0.5 flex-shrink-0">
+            {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+          </span>
+          <div>
+            <div class="font-medium text-slate-800">{{ race.name }} — {{ rc.name }}</div>
+            <div class="text-xs text-slate-500 mt-0.5">
+              {{ entry.display_name }}
+              {% if entry.is_locked %}<span class="ml-1 text-amber-600 font-medium">🔒 Locked</span>{% endif %}
+            </div>
+            <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+              {# Show slot or date/time #}
+              {% if rc.slot %}
+                <span>📅 {{ rc.slot.label }}</span>
+              {% elif race.slot %}
+                <span>📅 {{ race.slot.label }}</span>
+              {% elif race.race_date %}
+                <span>📆 {{ race.race_date.strftime('%d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</span>
+              {% endif %}
+              {% if race.effective_location %}
+                <span>📍 {{ race.effective_location }}</span>
+              {% endif %}
+              <span class="px-1.5 py-0.5 rounded
+                {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+                {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+                {% else %}bg-amber-100 text-amber-700{% endif %}">
+                {{ race.status }}
+              </span>
+            </div>
+            {% if entry.result %}
+            <div class="text-xs mt-1 font-semibold
+              {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
+              {% else %}text-emerald-600{% endif %}">
+              Result: {{ entry.result.status_label }}
+              {% if entry.result.time_seconds %}· {{ entry.result.time_display }}{% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% if not entry.is_locked and race.status == 'scheduled' %}
+        <form method="post" action="/my-group/entries/{{ entry.id }}/withdraw"
+              data-confirm="Withdraw from {{ race.name }} — {{ rc.name }}?">
+          <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1 whitespace-nowrap">Withdraw</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">
+      No race entries yet.
+      {% if available_races %}Click <strong>+ Enter a Race</strong> above to register.{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {# ── SCOUTS ── #}
+  <div class="card">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h2 class="font-semibold text-slate-800">Scouts</h2>
+      <button onclick="toggleSection('add-scout')" class="btn-primary text-sm py-2 px-4">+ Add Scout</button>
+    </div>
+
+    <div id="add-scout" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
+      <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/add" class="flex flex-wrap gap-3 items-end">
+        <div class="flex-1 min-w-40">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Full Name *</label>
+          <input name="full_name" type="text" required placeholder="Jane Smith" class="input">
+        </div>
+        <div class="flex-1 min-w-32">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Date of Birth</label>
+          <input name="date_of_birth" type="date" class="input">
+        </div>
+        <button type="submit" class="btn-primary text-sm py-2 px-4">Add</button>
+      </form>
+    </div>
+
+    <div class="divide-y divide-slate-50">
+      {% for s in group.scouts | sort(attribute='full_name') %}
+      {% set st = scout_statuses.get(s.id, ('ashore', none, none)) %}
+      {% set loaned_out = active_loans_out | selectattr('scout.id', 'equalto', s.id) | list %}
+      <div class="px-5 py-3 flex items-start justify-between gap-3 {% if loaned_out %}opacity-50{% endif %}">
+        <div class="flex items-start gap-3">
+          <span class="text-xl mt-0.5 flex-shrink-0">
+            {% if loaned_out %}🔗{% elif st[0] == 'out' %}🟠{% elif st[0] == 'next' %}⏳{% else %}⚓{% endif %}
+          </span>
+          <div>
+            <div class="font-medium text-slate-800">{{ s.full_name }}</div>
+            {% if loaned_out %}
+            <div class="text-xs text-amber-600">On loan to {{ loaned_out[0].to_group.name }}</div>
+            {% elif st[0] == 'out' and st[1] %}
+            <div class="text-xs font-semibold text-red-600">OUT — {{ st[1].race.name }}</div>
+            {% elif st[0] == 'next' and st[2] %}
+            <div class="text-xs text-amber-600">Up next: {{ st[2].race.name }}</div>
+            {% else %}
+            <div class="text-xs text-slate-400">Ashore{% if s.all_crews %} · {{ s.all_crews | map(attribute='name') | join(', ') }}{% endif %}</div>
+            {% endif %}
+            {% if s.date_of_birth %}<div class="text-xs text-slate-300">{{ s.date_of_birth.strftime('%d %b %Y') }}</div>{% endif %}
+          </div>
+        </div>
+        {% if not loaned_out %}
+        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/delete"
+              data-confirm="Remove {{ s.full_name }}?">
+          <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1">Remove</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+
+      {% for loan in active_loans_in %}
+      {% set s = loan.scout %}
+      {% set st = scout_statuses.get(s.id, ('ashore', none, none)) %}
+      <div class="px-5 py-3 flex items-start justify-between gap-3 bg-blue-50/40">
+        <div class="flex items-start gap-3">
+          <span class="text-xl mt-0.5">{% if st[0] == 'out' %}🟠{% elif st[0] == 'next' %}⏳{% else %}⚓{% endif %}</span>
+          <div>
+            <div class="font-medium text-slate-800">{{ s.full_name }}</div>
+            <div class="text-xs text-blue-500">On loan from {{ loan.from_group.name }}</div>
+            {% if st[0] == 'out' and st[1] %}<div class="text-xs font-semibold text-red-600">OUT — {{ st[1].race.name }}</div>{% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+
+      {% if not group.scouts and not active_loans_in %}
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">No scouts yet. Add your crew members above.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {# ── CREWS ── #}
+  {% set all_assignable = group.scouts + loaned_in_scouts %}
+  <div class="card">
+    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h2 class="font-semibold text-slate-800">Crews</h2>
+      <button onclick="toggleSection('add-crew')" class="btn-primary text-sm py-2 px-4">+ Add Crew</button>
+    </div>
+
+    <div id="add-crew" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
+      <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/add" class="flex gap-3 items-end">
+        <div class="flex-1">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Crew Name *</label>
+          <input name="name" type="text" required placeholder="e.g. Blue Watch" class="input">
+        </div>
+        <button type="submit" class="btn-primary text-sm py-2 px-4">Add</button>
+      </form>
+    </div>
+
+    {% if group.crews %}
+    <div class="divide-y divide-slate-50">
+      {% for crew in group.crews | sort(attribute='name') %}
+      <div class="px-5 py-4">
+        <div class="flex items-center justify-between mb-2">
+          <div class="font-semibold text-slate-700">🛶 {{ crew.name }}</div>
+          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
+                data-confirm="Delete crew {{ crew.name }}?">
+            <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1">Delete</button>
+          </form>
+        </div>
+        <div class="flex flex-wrap gap-2 mb-2">
+          {% for m in crew.memberships %}
+          <span class="inline-flex items-center gap-1 bg-slate-100 text-slate-700 text-xs px-2.5 py-1 rounded-full">
+            {% if m.is_skipper %}⭐{% endif %}{{ m.scout.full_name }}
+            <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/remove" class="inline">
+              <button type="submit" class="text-slate-400 hover:text-red-500 ml-1 leading-none">×</button>
+            </form>
+          </span>
+          {% endfor %}
+        </div>
+        {% if all_assignable %}
+        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/add" class="flex gap-2 items-center mt-2">
+          <select name="scout_id" class="input py-1.5 text-sm flex-1">
+            <option value="">Add scout…</option>
+            {% for s in all_assignable | sort(attribute='full_name') %}
+            <option value="{{ s.id }}">{{ s.full_name }}{% if s in loaned_in_scouts %} (loan){% endif %}</option>
+            {% endfor %}
+          </select>
+          <label class="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap">
+            <input type="checkbox" name="is_skipper" value="1"> Skipper
+          </label>
+          <button type="submit" class="btn-primary text-sm py-1.5 px-3">Add</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">No crews yet. Add a crew above then assign scouts to it.</div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function toggleSection(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('hidden');
+}
+
+// Race class data for dynamic class dropdown
+const raceData = {};
+{% for rd in available_races %}
+raceData[{{ rd.race.id }}] = [
+  {% for cd in rd.classes %}
+  {id: {{ cd.class.id }}, name: {{ cd.class.name | tojson }}, already: {{ 'true' if cd.already_entered else 'false' }}},
+  {% endfor %}
+];
+{% endfor %}
+
+function updateClasses() {
+  const raceId = document.getElementById('race-select').value;
+  const sel = document.getElementById('class-select');
+  sel.innerHTML = '<option value="">— select class —</option>';
+  if (raceId && raceData[raceId]) {
+    raceData[raceId].forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = c.name + (c.already ? ' ✓ (already entered)' : '');
+      sel.appendChild(opt);
+    });
+  }
+}
+
+function toggleEntryFields() {
+  const type = document.querySelector('input[name="entry_type"]:checked')?.value;
+  document.getElementById('scout-field').classList.toggle('hidden', type !== 'individual');
+  document.getElementById('crew-field').classList.toggle('hidden', type !== 'crew');
+}
+</script>
+{% endblock %}

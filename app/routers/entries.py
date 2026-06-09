@@ -4,8 +4,8 @@ from sqlalchemy.orm import Session, joinedload
 from datetime import date as _date
 
 from ..database import get_db
-from ..auth import get_current_user
-from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Participant, Heat
+from ..auth import get_current_user, get_session_context
+from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Scout, Heat
 from ..dependencies import get_flash, flash_url, parse_time_seconds
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
@@ -14,7 +14,7 @@ router = APIRouter(tags=["entries"])
 
 
 def _base(request, db, **kw):
-    return {"request": request, "current_user": get_current_user(request, db), **kw}
+    return {"request": request, **get_session_context(request, db), **kw}
 
 
 def _can_manage(user, event):
@@ -25,13 +25,13 @@ def _can_manage(user, event):
     if user.role == "organiser" and event.organiser_id == user.id:
         return True
     for a in event.assignments:
-        if a.user_id == user.id and a.assignment_role == "staff":
+        if a.user_id == user.id and a.assignment_role == "event_manager":
             return True
     return False
 
 
 def _can_enter(user, event):
-    """Volunteers and above can enter results."""
+    """Race marshals and above can enter results."""
     if not user:
         return False
     if user.role == "admin":
@@ -39,7 +39,7 @@ def _can_enter(user, event):
     if user.role == "organiser" and event.organiser_id == user.id:
         return True
     for a in event.assignments:
-        if a.user_id == user.id:  # both staff and volunteer
+        if a.user_id == user.id:
             return True
     return False
 
@@ -62,21 +62,18 @@ def manage_entries(race_id: int, class_id: int, request: Request, db: Session = 
     entries = db.query(Entry).options(
         joinedload(Entry.group),
         joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Entry.participant).joinedload(Participant.group),
-        joinedload(Entry.participant).joinedload(Participant.crew),
+        joinedload(Entry.scout).joinedload(Scout.group),
+        joinedload(Entry.scout).joinedload(Scout.crew_memberships),
         joinedload(Entry.result),
     ).filter(Entry.race_id == race_id, Entry.class_id == class_id).all()
 
-    from ..dependencies import get_event_group_ids
-    event_gids = get_event_group_ids([race.event_id], db)
-    groups = db.query(Group).order_by(Group.name).all()
-    crew_q = db.query(Crew).options(joinedload(Crew.group)).order_by(Crew.name)
-    part_q = db.query(Participant).options(joinedload(Participant.group), joinedload(Participant.crew)).order_by(Participant.full_name)
-    if event_gids:
-        crew_q = crew_q.filter(Crew.group_id.in_(event_gids))
-        part_q = part_q.filter(Participant.group_id.in_(event_gids))
-    crews = crew_q.all()
-    participants = part_q.all()
+    groups = db.query(Group).filter(Group.event_id == race.event_id).order_by(Group.name).all()
+    crews = db.query(Crew).options(joinedload(Crew.group)).join(Group).filter(
+        Group.event_id == race.event_id
+    ).order_by(Crew.name).all()
+    scouts = db.query(Scout).options(
+        joinedload(Scout.group), joinedload(Scout.crew_memberships)
+    ).join(Group).filter(Group.event_id == race.event_id).order_by(Scout.full_name).all()
 
     return templates.TemplateResponse(
         "entries/manage.html",
@@ -87,7 +84,7 @@ def manage_entries(race_id: int, class_id: int, request: Request, db: Session = 
             "entries": entries,
             "groups": groups,
             "crews": crews,
-            "participants": participants,
+            "scouts": scouts,
             **get_flash(request),
         },
     )
@@ -101,7 +98,7 @@ def add_entry(
     entry_type: str = Form(...),
     group_id: str = Form(""),
     crew_id: str = Form(""),
-    participant_id: str = Form(""),
+    scout_id: str = Form(""),
     bib_number: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -119,7 +116,7 @@ def add_entry(
     # Validate based on type
     gid = int(group_id) if group_id.strip() else None
     cid = int(crew_id) if crew_id.strip() else None
-    pid = int(participant_id) if participant_id.strip() else None
+    pid = int(scout_id) if scout_id.strip() else None
 
     if entry_type == "group" and not gid:
         return RedirectResponse(
@@ -133,7 +130,7 @@ def add_entry(
         )
     if entry_type == "individual" and not pid:
         return RedirectResponse(
-            flash_url(f"/races/{race_id}/classes/{class_id}/entries", "Select a participant", "error"),
+            flash_url(f"/races/{race_id}/classes/{class_id}/entries", "Select a scout", "error"),
             status_code=303,
         )
 
@@ -144,7 +141,7 @@ def add_entry(
     elif entry_type == "crew":
         dup = q.filter(Entry.entry_type == "crew", Entry.crew_id == cid).first()
     else:
-        dup = q.filter(Entry.entry_type == "individual", Entry.participant_id == pid).first()
+        dup = q.filter(Entry.entry_type == "individual", Entry.scout_id == pid).first()
 
     if dup:
         return RedirectResponse(
@@ -162,10 +159,9 @@ def add_entry(
         if crew:
             gid = crew.group_id
     if entry_type == "individual" and pid:
-        participant = db.query(Participant).filter(Participant.id == pid).first()
-        if participant:
-            gid = participant.group_id
-            cid = participant.crew_id
+        scout = db.query(Scout).filter(Scout.id == pid).first()
+        if scout:
+            gid = scout.group_id
 
     bib = bib_number.strip() or None
     if bib:
@@ -184,7 +180,7 @@ def add_entry(
         entry_type=entry_type,
         group_id=gid,
         crew_id=cid,
-        participant_id=pid,
+        scout_id=pid,
         bib_number=bib,
         registered_by=user.id,
     )
@@ -214,26 +210,20 @@ def manage_class(race_id: int, class_id: int, request: Request, db: Session = De
     entries = db.query(Entry).options(
         joinedload(Entry.group),
         joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Entry.participant).joinedload(Participant.group),
-        joinedload(Entry.participant).joinedload(Participant.crew),
+        joinedload(Entry.scout).joinedload(Scout.group),
+        joinedload(Entry.scout).joinedload(Scout.crew_memberships),
         joinedload(Entry.result),
     ).filter(Entry.race_id == race_id, Entry.class_id == class_id).order_by(Entry.bib_number).all()
 
-    # Scope pickers to groups already in this event
-    from ..dependencies import get_event_group_ids
-    event_gids = get_event_group_ids([race.event_id], db)
-    groups = db.query(Group).order_by(Group.name).all()  # full list kept for "New" tab
-    crew_q = db.query(Crew).options(joinedload(Crew.group)).order_by(Crew.name)
-    part_q = db.query(Participant).options(
-        joinedload(Participant.group), joinedload(Participant.crew)
-    ).order_by(Participant.full_name)
-    if event_gids:
-        crew_q = crew_q.filter(Crew.group_id.in_(event_gids))
-        part_q = part_q.filter(Participant.group_id.in_(event_gids))
-    crews = crew_q.all()
-    participants = part_q.all()
+    groups = db.query(Group).filter(Group.event_id == race.event_id).order_by(Group.name).all()
+    crews = db.query(Crew).options(joinedload(Crew.group)).join(Group).filter(
+        Group.event_id == race.event_id
+    ).order_by(Crew.name).all()
+    scouts = db.query(Scout).options(
+        joinedload(Scout.group), joinedload(Scout.crew_memberships)
+    ).join(Group).filter(Group.event_id == race.event_id).order_by(Scout.full_name).all()
 
-    entered_pids = {e.participant_id for e in entries if e.participant_id}
+    entered_sids = {e.scout_id for e in entries if e.scout_id}
     entered_cids = {e.crew_id for e in entries if e.crew_id and e.entry_type == "crew"}
     heats = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).order_by(Heat.heat_number).all()
 
@@ -246,10 +236,50 @@ def manage_class(race_id: int, class_id: int, request: Request, db: Session = De
             "entries": entries,
             "groups": groups,
             "crews": crews,
-            "participants": participants,
-            "entered_pids": entered_pids,
+            "scouts": scouts,
+            "entered_sids": entered_sids,
             "entered_cids": entered_cids,
             "heats": heats,
+            "can_manage": True,
+            **get_flash(request),
+        },
+    )
+
+
+@router.get("/races/{race_id}/classes/{class_id}/record", response_class=HTMLResponse)
+def record_results(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+    """Results recording page — separate from entry management."""
+    user = get_current_user(request, db)
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments)
+    ).filter(Race.id == race_id).first()
+    if not race or not user:
+        return RedirectResponse("/auth/login", status_code=302)
+    if not _can_enter(user, race.event):
+        return RedirectResponse(f"/races/{race_id}", status_code=302)
+
+    rc = db.query(RaceClass).filter(RaceClass.id == class_id, RaceClass.race_id == race_id).first()
+    if not rc:
+        raise HTTPException(404)
+
+    entries = db.query(Entry).options(
+        joinedload(Entry.group),
+        joinedload(Entry.crew).joinedload(Crew.group),
+        joinedload(Entry.scout).joinedload(Scout.group),
+        joinedload(Entry.result),
+    ).filter(Entry.race_id == race_id, Entry.class_id == class_id).order_by(Entry.bib_number).all()
+
+    heats = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).order_by(Heat.heat_number).all()
+
+    return templates.TemplateResponse(
+        "entries/record_results.html",
+        {
+            **_base(request, db),
+            "race": race,
+            "race_class": rc,
+            "entries": entries,
+            "heats": heats,
+            "can_manage": _can_manage(user, race.event),
             **get_flash(request),
         },
     )
@@ -273,7 +303,7 @@ def tap_results_page(race_id: int, class_id: int, request: Request, db: Session 
     entries = db.query(Entry).options(
         joinedload(Entry.group),
         joinedload(Entry.crew),
-        joinedload(Entry.participant),
+        joinedload(Entry.scout),
         joinedload(Entry.result),
     ).filter(
         Entry.race_id == race_id,
@@ -434,35 +464,72 @@ async def quick_add_entry(
         if not full_name or not group_id_raw:
             return RedirectResponse(flash_url(redirect_url, "Name and group are required", "error"), status_code=303)
         dob = _date.fromisoformat(dob_raw) if dob_raw else None
-        p = Participant(full_name=full_name, group_id=int(group_id_raw), date_of_birth=dob)
-        db.add(p)
+        s = Scout(full_name=full_name, group_id=int(group_id_raw), date_of_birth=dob)
+        db.add(s)
         db.flush()
-        pid, gid, cid = p.id, int(group_id_raw), None
+        sid, gid = s.id, int(group_id_raw)
     else:
-        pid_raw = form.get("participant_id", "").strip()
-        if not pid_raw:
-            return RedirectResponse(flash_url(redirect_url, "Select a participant", "error"), status_code=303)
-        p = db.query(Participant).filter(Participant.id == int(pid_raw)).first()
-        if not p:
-            return RedirectResponse(flash_url(redirect_url, "Participant not found", "error"), status_code=303)
-        pid, gid, cid = p.id, p.group_id, p.crew_id
+        sid_raw = form.get("scout_id", "").strip()
+        if not sid_raw:
+            return RedirectResponse(flash_url(redirect_url, "Select a scout", "error"), status_code=303)
+        s = db.query(Scout).filter(Scout.id == int(sid_raw)).first()
+        if not s:
+            return RedirectResponse(flash_url(redirect_url, "Scout not found", "error"), status_code=303)
+        sid, gid = s.id, s.group_id
 
     dup = db.query(Entry).filter(
         Entry.race_id == race_id, Entry.class_id == class_id,
-        Entry.entry_type == "individual", Entry.participant_id == pid,
+        Entry.entry_type == "individual", Entry.scout_id == sid,
     ).first()
     if dup:
-        return RedirectResponse(flash_url(redirect_url, f"{p.full_name} is already entered", "error"), status_code=303)
+        return RedirectResponse(flash_url(redirect_url, f"{s.full_name} is already entered", "error"), status_code=303)
     if bib and db.query(Entry).filter(Entry.race_id == race_id, Entry.class_id == class_id, Entry.bib_number == bib).first():
         return RedirectResponse(flash_url(redirect_url, f"Bib '{bib}' is already in use", "error"), status_code=303)
 
     db.add(Entry(
         race_id=race_id, class_id=class_id, entry_type="individual",
-        participant_id=pid, group_id=gid, crew_id=cid,
+        scout_id=sid, group_id=gid,
         bib_number=bib or None, registered_by=user.id,
     ))
     db.commit()
-    return RedirectResponse(flash_url(redirect_url, f"{p.full_name} added"), status_code=303)
+    return RedirectResponse(flash_url(redirect_url, f"{s.full_name} added"), status_code=303)
+
+
+@router.post("/races/{race_id}/classes/{class_id}/manage/save-bibs")
+async def save_bibs_only(
+    race_id: int,
+    class_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Update bib numbers only — does NOT touch Result rows."""
+    user = get_current_user(request, db)
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments)
+    ).filter(Race.id == race_id).first()
+    if not race or not user or not _can_manage(user, race.event):
+        return RedirectResponse(f"/races/{race_id}", status_code=302)
+
+    form = await request.form()
+    entries = db.query(Entry).filter(
+        Entry.race_id == race_id, Entry.class_id == class_id
+    ).all()
+
+    bib_to_entry: dict[str, int] = {}
+    for entry in entries:
+        bib = form.get(f"entry_{entry.id}_bib", "").strip()
+        if bib:
+            if bib in bib_to_entry and bib_to_entry[bib] != entry.id:
+                bib = None  # duplicate — silently clear
+            else:
+                bib_to_entry[bib] = entry.id
+        entry.bib_number = bib or None
+
+    db.commit()
+    return RedirectResponse(
+        flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Bib numbers saved"),
+        status_code=303,
+    )
 
 
 @router.post("/races/{race_id}/classes/{class_id}/manage/save-results")
@@ -540,7 +607,7 @@ async def save_results_inline(
 
     db.commit()
     sse_broadcast("results_updated", {"race_id": race_id, "class_id": class_id, "race_name": race.name, "event_id": race.event_id})
-    return RedirectResponse(flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Results saved"), status_code=303)
+    return RedirectResponse(flash_url(f"/races/{race_id}/classes/{class_id}/record", "Results saved ✓"), status_code=303)
 
 
 @router.post("/entries/{entry_id}/status")
@@ -560,7 +627,7 @@ def update_entry_status(
     db.commit()
     return RedirectResponse(
         flash_url(
-            f"/races/{entry.race_id}/classes/{entry.class_id}/entries",
+            f"/races/{entry.race_id}/classes/{entry.class_id}/manage",
             f"Entry status set to {status}",
         ),
         status_code=303,
@@ -580,6 +647,6 @@ def delete_entry(entry_id: int, request: Request, db: Session = Depends(get_db))
     db.delete(entry)
     db.commit()
     return RedirectResponse(
-        flash_url(f"/races/{race_id}/classes/{class_id}/entries", "Entry removed"),
+        flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Entry removed"),
         status_code=303,
     )

@@ -28,7 +28,7 @@
   <div class="flex flex-wrap gap-2 mb-5">
     {% if can_enter %}
       {% for rc in race.classes %}
-      <a href="/races/{{ race.id }}/classes/{{ rc.id }}/results/enter"
+      <a href="/races/{{ race.id }}/classes/{{ rc.id }}/record"
         class="text-sm bg-brass text-white font-semibold px-4 py-2.5 rounded-xl hover:bg-brass-dark transition">
         ✏️ {{ rc.name }}
       </a>
@@ -60,7 +60,7 @@
       <div class="flex items-center gap-3">
         <span class="text-xs text-white/60">{{ active_entries | length }} entries</span>
         {% if can_enter %}
-        <a href="/races/{{ race.id }}/classes/{{ rc.id }}/results/enter"
+        <a href="/races/{{ race.id }}/classes/{{ rc.id }}/record"
           class="text-xs bg-brass text-white px-3 py-1.5 rounded-lg hover:bg-brass-dark transition font-medium">
           ✏️ Edit
         </a>

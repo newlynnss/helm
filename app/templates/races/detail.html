@@ -13,8 +13,9 @@
         <div class="text-sm text-gray-500 mt-0.5">
           {% if race.activity_type == 'race' %}🚣 Race{% else %}🏕️ Activity{% endif %}
           {% if race.race_date %} · {{ race.race_date.strftime('%d %b %Y') }}{% endif %}
-          {% if race.session_label %} · <span class="text-navy font-medium">{{ race.session_label }}</span>
-          {% elif race.race_time %} at {{ race.race_time }}{% endif %}
+          {% if race.slot %} · <span class="text-navy font-medium">{{ race.slot.short_label }}</span>{% endif %}
+          {% if race.effective_location %} · 📍 {{ race.effective_location }}{% endif %}
+          {% if race.race_time %} at {{ race.race_time }}{% endif %}
         </div>
       </div>
     </div>
@@ -67,15 +68,15 @@
   {% if can_manage %}
   <div class="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-5">
     <div class="flex items-center justify-between mb-3">
-      <h3 class="text-sm font-semibold text-gray-700">👤 Race Volunteers</h3>
-      <span class="text-xs text-gray-400">Assigns specific volunteers to this race's runsheet</span>
+      <h3 class="text-sm font-semibold text-gray-700">🚣 Race Marshals</h3>
+      <span class="text-xs text-gray-400">Assign specific marshals to this race</span>
     </div>
-    {% if race.volunteer_assignments %}
+    {% if race.marshal_assignments %}
     <ul class="flex flex-wrap gap-2 mb-3">
-      {% for va in race.volunteer_assignments %}
+      {% for va in race.marshal_assignments %}
       <li class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
         <span class="text-xs font-medium text-amber-800">{{ va.user.full_name or va.user.username }}</span>
-        <form method="post" action="/races/{{ race.id }}/volunteer-assign/{{ va.id }}/remove">
+        <form method="post" action="/races/{{ race.id }}/marshal-assign/{{ va.id }}/remove">
           <button class="text-amber-400 hover:text-red-500 text-base leading-none">×</button>
         </form>
       </li>
@@ -83,9 +84,9 @@
     </ul>
     {% endif %}
     {% if assignable %}
-    <form method="post" action="/races/{{ race.id }}/volunteer-assign" class="flex gap-2">
+    <form method="post" action="/races/{{ race.id }}/marshal-assign" class="flex gap-2">
       <select name="user_id" required class="flex-1 text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
-        <option value="">— assign a volunteer —</option>
+        <option value="">— assign a marshal —</option>
         {% for a in assignable %}
         <option value="{{ a.user_id }}">{{ a.user.full_name or a.user.username }} ({{ a.assignment_role }})</option>
         {% endfor %}
@@ -95,10 +96,10 @@
         Assign
       </button>
     </form>
-    {% elif not race.volunteer_assignments %}
-    <p class="text-xs text-gray-400">No event volunteers to assign. Add volunteers from the Staff page first.</p>
+    {% elif not race.marshal_assignments %}
+    <p class="text-xs text-gray-400">No marshals to assign. Add Race Marshals from the Team page first.</p>
     {% else %}
-    <p class="text-xs text-gray-400">All event volunteers are assigned to this race.</p>
+    <p class="text-xs text-gray-400">All event marshals are assigned to this race.</p>
     {% endif %}
   </div>
   {% endif %}
@@ -113,25 +114,30 @@
           <span class="font-semibold text-gray-800">{{ rc.name }}</span>
           {% if rc.description %}<span class="text-xs text-gray-400 ml-2">{{ rc.description }}</span>{% endif %}
           {% if rc.max_entries %}<span class="text-xs text-gray-400 ml-2">· max {{ rc.max_entries }}</span>{% endif %}
-          {% if rc.session_label or rc.class_date or rc.class_time %}
+          {% if rc.class_date or rc.class_time %}
           <div class="text-xs text-navy/80 mt-0.5">
             {% if rc.class_date %}{{ rc.class_date.strftime('%d %b') }}{% endif %}
-            {% if rc.session_label %}<span class="font-medium">{{ rc.session_label }}</span>
-            {% elif rc.class_time %} at {{ rc.class_time }}{% endif %}
+            {% if rc.class_time %} at {{ rc.class_time }}{% endif %}
           </div>
           {% endif %}
         </div>
         <div class="flex items-center gap-2">
           <span class="text-xs text-gray-400">{{ rc.entries | length }} entr{% if rc.entries | length != 1 %}ies{% else %}y{% endif %}</span>
-          {% if can_manage or can_enter_results %}
+          {% if can_manage %}
           <a href="/races/{{ race.id }}/classes/{{ rc.id }}/manage"
-            class="text-xs bg-navy hover:bg-navy-600 text-white px-3 py-1.5 rounded-lg transition font-medium">
-            ✏️ Enter / Manage
+            class="text-xs bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg transition font-medium">
+            👤 Entries
+          </a>
+          {% endif %}
+          {% if can_enter_results %}
+          <a href="/races/{{ race.id }}/classes/{{ rc.id }}/record"
+            class="text-xs bg-brass hover:bg-brass-dark text-white px-3 py-1.5 rounded-lg transition font-medium">
+            📊 Results
           </a>
           {% endif %}
           {% if can_manage %}
           <form method="post" action="/races/{{ race.id }}/classes/{{ rc.id }}/delete"
-            onsubmit="return confirm('Delete class {{ rc.name }}?')">
+            data-confirm="Delete class {{ rc.name }}?">
             <button class="text-gray-300 hover:text-red-500 transition text-lg leading-none px-1">×</button>
           </form>
           {% endif %}
@@ -152,7 +158,9 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-50">
-            {% for entry in rc.entries | sort(attribute='bib_number') %}
+            {% set _bibbed = rc.entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+            {% set _unbibbed = rc.entries | rejectattr('bib_number') | list %}
+            {% for entry in _bibbed + _unbibbed %}
             <tr class="{% if entry.status == 'scratched' %}opacity-40{% endif %}">
               <td class="px-4 py-2.5 font-mono font-bold text-gray-700">{{ entry.bib_number or '—' }}</td>
               <td class="px-4 py-2.5 font-medium text-gray-800">{{ entry.display_name }}</td>
@@ -192,7 +200,7 @@
       <div class="px-4 py-5 text-center text-xs text-gray-400">
         No entries yet.
         {% if can_manage %}
-        <a href="/races/{{ race.id }}/classes/{{ rc.id }}/entries" class="text-emerald-700 hover:underline ml-1">Add entries →</a>
+        <a href="/races/{{ race.id }}/classes/{{ rc.id }}/manage" class="text-emerald-700 hover:underline ml-1">Add entries →</a>
         {% endif %}
       </div>
       {% endif %}
@@ -214,9 +222,11 @@
           <div class="flex items-center gap-1.5 bg-slate-100 rounded-xl px-3 py-1.5 text-xs">
             <span class="font-medium text-slate-700">{{ heat.name or 'Heat ' ~ heat.heat_number }}</span>
             <span class="text-slate-400 capitalize">· {{ heat.status }}</span>
+            {% if heat.heat_time %}<span class="text-slate-400">· 🕐 {{ heat.heat_time }}</span>{% endif %}
+            {% if heat.location %}<span class="text-slate-400">· 📍 {{ heat.location }}</span>{% endif %}
             {% if can_manage %}
             <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/delete"
-              onsubmit="return confirm('Delete {{ heat.name }}?')" class="inline">
+              data-confirm="Delete {{ heat.name }}?" class="inline">
               <button class="text-slate-300 hover:text-red-500 ml-1 text-sm leading-none">×</button>
             </form>
             {% endif %}
@@ -227,11 +237,20 @@
         {% if can_manage %}
         <form id="heat-form-{{ rc.id }}" method="post"
           action="/races/{{ race.id }}/classes/{{ rc.id }}/heats/add"
-          class="hidden flex gap-2 mt-1">
-          <input type="text" name="name" placeholder="Heat name (e.g. Heat A)"
-            class="flex-1 px-3 py-1.5 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-navy/30">
-          <button type="submit"
-            class="bg-navy text-white text-xs px-3 py-1.5 rounded-xl hover:bg-navy-600 transition">Add</button>
+          class="hidden mt-2 space-y-2">
+          <div class="flex gap-2">
+            <input type="text" name="name" placeholder="Heat name (e.g. Heat A)"
+              class="flex-1 px-3 py-1.5 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-navy/30">
+            <input type="time" name="heat_time"
+              class="w-28 px-2 py-1.5 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-navy/30"
+              title="Scheduled start time">
+          </div>
+          <div class="flex gap-2">
+            <input type="text" name="location" placeholder="Location (optional)"
+              class="flex-1 px-3 py-1.5 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-1 focus:ring-navy/30">
+            <button type="submit"
+              class="bg-navy text-white text-xs px-4 py-1.5 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">Add Heat</button>
+          </div>
         </form>
         {% endif %}
       </div>
@@ -281,24 +300,28 @@
             placeholder="Unlimited">
         </div>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+      {% if event.structure_enabled and slots %}
+      <div class="mt-3">
+        <label class="block text-xs font-medium text-gray-600 mb-1">📅 Slot Override <span class="text-gray-400 font-normal">(leave blank to inherit race slot)</span></label>
+        <select name="slot_id" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white">
+          <option value="">— same as race —</option>
+          {% for slot in slots %}
+          <option value="{{ slot.id }}">Day {{ slot.day }} · Slot {{ slot.slot_number }}{% if slot.slot_name %} — {{ slot.slot_name }}{% endif %}{% if slot.estimated_start %} ({{ slot.estimated_start }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% else %}
+      <div class="grid grid-cols-2 gap-3 mt-3">
         <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Class Date <span class="text-gray-400 font-normal">(overrides race date)</span></label>
-          <input type="date" name="class_date"
-            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
+          <label class="block text-xs font-medium text-gray-600 mb-1">Class Date <span class="text-gray-400 font-normal">(override)</span></label>
+          <input type="date" name="class_date" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
         </div>
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">Class Time</label>
-          <input type="time" name="class_time"
-            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Session Label <span class="text-gray-400 font-normal">(replaces time)</span></label>
-          <input type="text" name="session_label"
-            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
-            placeholder="e.g. Session 2">
+          <input type="time" name="class_time" class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
         </div>
       </div>
+      {% endif %}
       <button type="submit"
         class="mt-3 bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition">
         Add Class

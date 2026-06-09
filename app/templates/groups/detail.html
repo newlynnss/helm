@@ -1,249 +1,311 @@
 {% extends "base.html" %}
-{% block title %}{{ group.name }} – Scout Event Manager{% endblock %}
+{% block title %}{{ group.name }} – Helm{% endblock %}
 {% block content %}
-<div class="p-4 md:p-6 max-w-5xl mx-auto">
+<div class="p-4 md:p-6 max-w-4xl mx-auto space-y-5">
 
-  <div class="flex items-start justify-between gap-3 mb-4">
+  {# Header #}
+  <div class="flex items-start justify-between gap-3">
     <div class="flex items-center gap-3">
-      <a href="/groups" class="text-gray-400 hover:text-gray-600">←</a>
+      <a href="/events/{{ event.id }}/groups" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
       <div>
-        <h1 class="text-xl font-bold text-gray-900">{{ group.name }}</h1>
-        {% if group.district or group.region %}
-        <p class="text-sm text-gray-500">{{ group.district or '' }}{% if group.district and group.region %}, {% endif %}{{ group.region or '' }}</p>
-        {% endif %}
+        <h1 class="text-xl font-bold text-slate-900">{{ group.name }}</h1>
+        <p class="text-sm text-slate-400">{{ event.name }}{% if group.district %} · {{ group.district }}{% endif %}</p>
       </div>
     </div>
-    {% if can_edit %}
-    <button onclick="document.getElementById('edit-group-modal').classList.remove('hidden')"
-      class="text-sm bg-white border border-gray-200 hover:border-emerald-400 text-gray-700 px-3 py-2 rounded-xl transition">
-      ✏️ Edit
-    </button>
-    {% endif %}
+    <div class="flex items-center gap-2 flex-wrap justify-end">
+      {% if group.group_access_code %}
+      <div class="bg-brass/10 border border-brass/30 rounded-xl px-3 py-2 text-center">
+        <div class="text-xs text-slate-500">Access code</div>
+        <div class="font-bold text-brass font-mono tracking-widest">{{ group.group_access_code }}</div>
+      </div>
+      {% endif %}
+      {% if can_edit %}
+      <button onclick="toggleSection('edit-group')"
+        class="text-sm bg-white border border-slate-200 hover:border-navy text-slate-700 px-3 py-2 rounded-xl transition">
+        ✏️ Edit
+      </button>
+      {% endif %}
+    </div>
   </div>
 
-  {% if group.contact_name or group.contact_email %}
-  <div class="bg-white rounded-xl border border-gray-100 p-4 mb-4 shadow-sm text-sm">
-    <div class="text-xs text-gray-400 mb-1">Contact</div>
-    {% if group.contact_name %}<div class="font-medium text-gray-800">{{ group.contact_name }}</div>{% endif %}
-    {% if group.contact_email %}<div class="text-gray-500">✉️ {{ group.contact_email }}</div>{% endif %}
+  {# Edit group form #}
+  {% if can_edit %}
+  <div id="edit-group" class="hidden card p-5">
+    <h3 class="font-semibold text-slate-700 mb-4 text-sm">Edit Group Details</h3>
+    <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/edit" class="space-y-3">
+      <div class="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Name *</label>
+          <input type="text" name="name" required value="{{ group.name }}" class="input">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">District</label>
+          <input type="text" name="district" value="{{ group.district or '' }}" class="input">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Region</label>
+          <input type="text" name="region" value="{{ group.region or '' }}" class="input">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Contact Name</label>
+          <input type="text" name="contact_name" value="{{ group.contact_name or '' }}" class="input">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Contact Email</label>
+          <input type="email" name="contact_email" value="{{ group.contact_email or '' }}" class="input">
+        </div>
+      </div>
+      <div class="flex gap-3">
+        <button type="submit" class="btn-primary text-sm py-2.5 px-5">Save</button>
+        <button type="button" onclick="toggleSection('edit-group')"
+          class="text-sm py-2.5 px-4 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition">Cancel</button>
+      </div>
+    </form>
+    {% if current_user and current_user.role in ['admin','organiser'] %}
+    <div class="mt-4 pt-4 border-t border-slate-100">
+      <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/regenerate-code"
+            onsubmit="return confirm('Generate a new access code? The old code will stop working.')">
+        <button type="submit" class="text-xs text-brass hover:text-brass-dark transition">
+          🔄 Regenerate access code
+        </button>
+      </form>
+    </div>
+    {% endif %}
   </div>
   {% endif %}
 
-  <div class="grid md:grid-cols-2 gap-4">
-
-    {# Crews #}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-        <h2 class="font-semibold text-sm text-gray-700">⛵ Crews ({{ group.crews | length }})</h2>
-      </div>
-      {% if group.crews %}
-      <ul class="divide-y divide-gray-50">
-        {% for crew in group.crews | sort(attribute='name') %}
-        <li class="px-4 py-3">
-          <div class="flex items-start justify-between gap-2">
-            <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium text-gray-800">{{ crew.name }}</div>
-              {% if crew.description %}<div class="text-xs text-gray-400">{{ crew.description }}</div>{% endif %}
-            </div>
-            {% if can_edit %}
-            <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
-              onsubmit="return confirm('Delete crew {{ crew.name }}?')">
-              <button class="text-gray-300 hover:text-red-500 transition text-lg leading-none flex-shrink-0">×</button>
-            </form>
-            {% endif %}
-          </div>
-          {# Crew members via CrewMembership #}
-          {% if crew.memberships %}
-          <div class="flex flex-wrap gap-1.5 mt-2">
-            {% for m in crew.memberships | sort(attribute='participant.full_name') %}
-            <div class="flex items-center gap-1 text-xs rounded-full px-2.5 py-1
-              {% if m.is_skipper %}bg-amber-100 text-amber-800 border border-amber-300
-              {% else %}bg-slate-100 text-slate-600{% endif %}">
-              {% if m.is_skipper %}<span title="Skipper">⚓</span>{% endif %}
-              <span>{{ m.participant.full_name }}</span>
-              {% if can_edit %}
-              <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/toggle-skipper" class="inline">
-                <button type="submit" title="{% if m.is_skipper %}Remove skipper{% else %}Set as skipper{% endif %}"
-                  class="ml-0.5 opacity-50 hover:opacity-100 text-amber-600">⚓</button>
-              </form>
-              <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/remove" class="inline">
-                <button type="submit" class="ml-0.5 opacity-40 hover:opacity-100 hover:text-red-500">×</button>
-              </form>
-              {% endif %}
-            </div>
-            {% endfor %}
-          </div>
-          {% else %}
-          <div class="text-xs text-gray-400 mt-1">No members assigned</div>
-          {% endif %}
-          {# Add member to crew #}
-          {% if can_edit %}
-          <details class="mt-2">
-            <summary class="text-xs text-navy hover:underline cursor-pointer font-medium">+ Add member</summary>
-            <form method="post" action="/groups/{{ group.id }}/crews/{{ crew.id }}/members/add"
-              class="mt-2 flex flex-wrap gap-2 items-end">
-              <select name="participant_id" required
-                class="text-xs border border-gray-200 rounded-xl px-2.5 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-navy/30">
-                <option value="">— select member —</option>
-                {% set member_pids = crew.memberships | map(attribute='participant_id') | list %}
-                {% for p in group.participants | sort(attribute='full_name') %}
-                {% if p.id not in member_pids %}
-                <option value="{{ p.id }}">{{ p.full_name }}</option>
-                {% endif %}
-                {% endfor %}
-              </select>
-              <label class="flex items-center gap-1.5 text-xs text-gray-600">
-                <input type="checkbox" name="is_skipper" value="1" class="accent-amber-500">
-                Skipper
-              </label>
-              <button type="submit"
-                class="bg-navy text-white text-xs px-3 py-1.5 rounded-xl hover:bg-navy-600 transition">Add</button>
-            </form>
-          </details>
-          {% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <div class="px-4 py-6 text-center text-xs text-gray-400">No crews yet.</div>
-      {% endif %}
-      {% if can_edit %}
-      <form method="post" action="/groups/{{ group.id }}/crews/add" class="p-3 border-t border-gray-50 flex gap-2">
-        <input type="text" name="name" required placeholder="New crew name"
-          class="flex-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
-        <button class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs px-3 py-2 rounded-xl transition">Add</button>
-      </form>
-      {% endif %}
+  {# Loaned-out scouts notice #}
+  {% if active_loans_out %}
+  <div class="card p-4 bg-amber-50 border-amber-200">
+    <div class="text-xs font-semibold text-amber-700 mb-2">⚠️ Scouts currently on loan to other groups</div>
+    <div class="flex flex-wrap gap-2">
+      {% for loan in active_loans_out %}
+      <span class="inline-flex items-center gap-2 bg-white border border-amber-200 rounded-full px-3 py-1 text-xs text-amber-800">
+        {{ loan.scout.full_name }} → {{ loan.to_group.name }}
+        {% if can_manage_loans %}
+        <form method="post" action="/events/{{ event.id }}/groups/loans/{{ loan.id }}/return" class="inline">
+          <button type="submit" class="text-amber-600 hover:text-red-600 font-medium">Return</button>
+        </form>
+        {% endif %}
+      </span>
+      {% endfor %}
     </div>
+  </div>
+  {% endif %}
 
-    {# Participants #}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-      <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-        <h2 class="font-semibold text-sm text-gray-700">👤 Members ({{ group.participants | length }})</h2>
-        <input type="text" id="member-search" placeholder="Search…"
-          class="text-xs border border-gray-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400 w-28">
+  <div class="grid md:grid-cols-2 gap-5">
+
+    {# Scouts #}
+    <div class="card">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800">Scouts
+          <span class="text-slate-400 text-sm font-normal">({{ group.scouts | length }}{% if active_loans_in %} + {{ active_loans_in | length }} on loan{% endif %})</span>
+        </h2>
+        {% if can_edit %}
+        <button onclick="toggleSection('add-scout')" class="text-xs btn-primary py-1.5 px-3">+ Add Scout</button>
+        {% endif %}
       </div>
-      {% if group.participants %}
-      <ul class="divide-y divide-gray-50 max-h-80 overflow-y-auto" id="member-list">
-        {% for p in group.participants | sort(attribute='full_name') %}
-        <li class="flex items-center justify-between px-4 py-2.5 member-row gap-2" data-name="{{ p.full_name | lower }}">
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-gray-800">{{ p.full_name }}</div>
-            <div class="text-xs text-gray-400">
-              {% if p.date_of_birth %}🎂 {{ p.date_of_birth.strftime('%d %b %Y') }} · {% endif %}
-              {% if p.email %}✉️ {{ p.email }}{% endif %}
-            </div>
-          </div>
-          {# Show all crew memberships #}
-          {% set p_crews = p.crew_memberships | map(attribute='crew') | list %}
-          {% if p_crews %}
-          <div class="flex flex-wrap gap-1 flex-shrink-0">
-            {% for m in p.crew_memberships %}
-            <span class="text-xs px-2 py-0.5 rounded-full
-              {% if m.is_skipper %}bg-amber-100 text-amber-800{% else %}bg-slate-100 text-slate-500{% endif %}">
-              {% if m.is_skipper %}⚓ {% endif %}{{ m.crew.name }}
-            </span>
-            {% endfor %}
-          </div>
-          {% endif %}
-          {% if can_edit %}
-          <form method="post" action="/groups/{{ group.id }}/participants/{{ p.id }}/delete"
-            onsubmit="return confirm('Remove {{ p.full_name }}?')">
-            <button class="text-gray-300 hover:text-red-500 transition text-lg leading-none flex-shrink-0">×</button>
-          </form>
-          {% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <div class="px-4 py-6 text-center text-xs text-gray-400">No members yet.</div>
-      {% endif %}
+
       {% if can_edit %}
-      <div class="border-t border-gray-50 p-3">
-        <button onclick="document.getElementById('add-member-form').classList.toggle('hidden')"
-          class="text-xs text-emerald-700 hover:underline font-medium">+ Add Member</button>
-        <form id="add-member-form" method="post" action="/groups/{{ group.id }}/participants/add"
-          class="hidden mt-3 space-y-2">
-          <input type="text" name="full_name" required placeholder="Full name *"
-            class="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
-          <div class="grid grid-cols-2 gap-2">
-            <input type="email" name="email" placeholder="Email"
-              class="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
-            <input type="date" name="date_of_birth" placeholder="Date of birth"
-              class="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
-          </div>
-          {% if group.crews %}
-          <select name="crew_id"
-            class="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-1 focus:ring-emerald-400">
-            <option value="">No crew assigned</option>
-            {% for crew in group.crews | sort(attribute='name') %}
-            <option value="{{ crew.id }}">{{ crew.name }}</option>
-            {% endfor %}
-          </select>
-          {% endif %}
-          <button class="w-full bg-emerald-700 hover:bg-emerald-600 text-white text-sm py-2 rounded-xl transition">
-            Add Member
-          </button>
+      <div id="add-scout" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
+        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/add" class="space-y-2">
+          <input type="text" name="full_name" required placeholder="Full name" class="input text-sm py-2">
+          <input type="date" name="date_of_birth" class="input text-sm py-2">
+          <button type="submit" class="btn-primary w-full text-sm py-2">Add Scout</button>
         </form>
       </div>
       {% endif %}
+
+      <div class="divide-y divide-slate-50 max-h-96 overflow-y-auto">
+        {# Own scouts #}
+        {% for s in group.scouts | sort(attribute='full_name') %}
+        {% set st = scout_statuses.get(s.id, ('ashore', none, none)) %}
+        <div class="px-5 py-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-start gap-2 min-w-0">
+            <span class="mt-0.5 flex-shrink-0 text-base
+              {% if st[0] == 'out' %}text-red-500
+              {% elif st[0] == 'next' %}text-amber-500
+              {% else %}text-slate-300{% endif %}">
+              {% if st[0] == 'out' %}🟠
+              {% elif st[0] == 'next' %}⏳
+              {% else %}⚓{% endif %}
+            </span>
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-slate-800 truncate">{{ s.full_name }}</div>
+              {% if s.date_of_birth %}
+              <div class="text-xs text-slate-400">{{ s.date_of_birth.strftime('%d %b %Y') }}</div>
+              {% endif %}
+              {% if st[0] == 'out' and st[1] %}
+              <div class="text-xs font-semibold text-red-600">OUT — {{ st[1].race.name }}</div>
+              {% elif st[0] == 'next' and st[2] %}
+              <div class="text-xs text-amber-600">Up next: {{ st[2].race.name }}</div>
+              {% elif s.all_crews %}
+              <div class="text-xs text-brass">{{ s.all_crews | map(attribute='name') | join(', ') }}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="flex gap-1 flex-shrink-0">
+            {# Loan button for managers #}
+            {% if can_manage_loans and other_groups %}
+            <button onclick="toggleSection('loan-{{ s.id }}')"
+              class="text-xs text-slate-400 hover:text-brass px-1.5 py-1 rounded transition" title="Loan scout">🔗</button>
+            {% endif %}
+            {% if can_edit %}
+            <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/delete"
+                  data-confirm="Remove {{ s.full_name }}?">
+              <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1">✕</button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+        {% if can_manage_loans and other_groups %}
+        <div id="loan-{{ s.id }}" class="hidden px-5 py-3 bg-amber-50 border-t border-amber-100">
+          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/loan"
+                class="flex gap-2 items-center">
+            <label class="text-xs text-amber-700 whitespace-nowrap">Loan to:</label>
+            <select name="to_group_id" class="input text-xs py-1 flex-1">
+              {% for g in other_groups %}
+              <option value="{{ g.id }}">{{ g.name }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="bg-amber-500 hover:bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg transition">Loan</button>
+            <button type="button" onclick="toggleSection('loan-{{ s.id }}')" class="text-xs text-slate-400">✕</button>
+          </form>
+        </div>
+        {% endif %}
+        {% endfor %}
+
+        {# Loaned-in scouts #}
+        {% for loan in active_loans_in %}
+        {% set s = loan.scout %}
+        {% set st = scout_statuses.get(s.id, ('ashore', none, none)) %}
+        <div class="px-5 py-2.5 flex items-center justify-between gap-2 bg-blue-50/50">
+          <div class="flex items-start gap-2 min-w-0">
+            <span class="mt-0.5 flex-shrink-0 text-base
+              {% if st[0] == 'out' %}text-red-500
+              {% elif st[0] == 'next' %}text-amber-500
+              {% else %}text-slate-300{% endif %}">
+              {% if st[0] == 'out' %}🟠
+              {% elif st[0] == 'next' %}⏳
+              {% else %}⚓{% endif %}
+            </span>
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-slate-800 truncate">{{ s.full_name }}</div>
+              <div class="text-xs text-blue-500">on loan from {{ loan.from_group.name }}</div>
+              {% if st[0] == 'out' and st[1] %}
+              <div class="text-xs font-semibold text-red-600">OUT — {{ st[1].race.name }}</div>
+              {% elif st[0] == 'next' and st[2] %}
+              <div class="text-xs text-amber-600">Up next: {{ st[2].race.name }}</div>
+              {% endif %}
+            </div>
+          </div>
+          {% if can_manage_loans %}
+          <form method="post" action="/events/{{ event.id }}/groups/loans/{{ loan.id }}/return" class="inline">
+            <button type="submit" class="text-xs text-blue-400 hover:text-red-500 px-2 py-1">Return</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+
+        {% if not group.scouts and not active_loans_in %}
+        <div class="px-5 py-6 text-center text-slate-400 text-sm">No scouts yet.</div>
+        {% endif %}
+      </div>
     </div>
+
+    {# Crews #}
+    <div class="card">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-semibold text-slate-800">Crews <span class="text-slate-400 text-sm font-normal">({{ group.crews | length }})</span></h2>
+        {% if can_edit %}
+        <button onclick="toggleSection('add-crew')" class="text-xs btn-primary py-1.5 px-3">+ Add</button>
+        {% endif %}
+      </div>
+
+      {% if can_edit %}
+      <div id="add-crew" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
+        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/add" class="flex gap-2">
+          <input type="text" name="name" required placeholder="Crew name" class="input flex-1 text-sm py-2">
+          <button type="submit" class="btn-primary text-sm py-2 px-3">Add</button>
+        </form>
+      </div>
+      {% endif %}
+
+      {% set all_assignable = group.scouts + loaned_in_scouts %}
+
+      {% if group.crews %}
+      <div class="divide-y divide-slate-50 max-h-96 overflow-y-auto">
+        {% for crew in group.crews | sort(attribute='name') %}
+        <div class="px-5 py-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-sm font-semibold text-slate-700">🛶 {{ crew.name }}</span>
+            {% if can_edit %}
+            <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
+                  data-confirm="Delete crew {{ crew.name }}?">
+              <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-0.5">Delete</button>
+            </form>
+            {% endif %}
+          </div>
+          <div class="flex flex-wrap gap-1.5 mb-2">
+            {% for m in crew.memberships %}
+            <span class="inline-flex items-center gap-1 bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full">
+              {% if m.is_skipper %}⭐ {% endif %}{{ m.scout.full_name }}
+              {% if can_edit %}
+              <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/remove" class="inline">
+                <button type="submit" class="text-slate-400 hover:text-red-500 leading-none ml-0.5">×</button>
+              </form>
+              {% endif %}
+            </span>
+            {% else %}
+            <span class="text-xs text-slate-300 italic">No members</span>
+            {% endfor %}
+          </div>
+          {% if can_edit and all_assignable %}
+          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/add"
+                class="flex gap-2 items-center">
+            <select name="scout_id" class="input text-xs py-1.5 flex-1">
+              <option value="">Add member…</option>
+              {% for s in all_assignable | sort(attribute='full_name') %}
+              <option value="{{ s.id }}">{{ s.full_name }}{% if s in loaned_in_scouts %} (loan){% endif %}</option>
+              {% endfor %}
+            </select>
+            <label class="text-xs text-slate-500 flex items-center gap-1 whitespace-nowrap">
+              <input type="checkbox" name="is_skipper" value="1"> Skipper
+            </label>
+            <button type="submit" class="btn-primary text-xs py-1.5 px-2">+</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="px-5 py-6 text-center text-slate-400 text-sm">No crews yet.</div>
+      {% endif %}
+    </div>
+
   </div>
 
-  {% if can_edit and current_user.role == 'admin' %}
-  <div class="mt-4 bg-red-50 border border-red-200 rounded-xl p-4">
-    <h3 class="text-sm font-semibold text-red-800 mb-1">Danger Zone</h3>
-    <p class="text-xs text-red-600 mb-3">Deletes the group, all crews and all participants.</p>
-    <form method="post" action="/groups/{{ group.id }}/delete"
-      onsubmit="return confirm('Delete group {{ group.name }} and all its members?')">
-      <button class="bg-red-600 hover:bg-red-700 text-white text-sm px-4 py-2 rounded-xl transition">Delete Group</button>
+  {# Delete group (admin/organiser only) #}
+  {% if current_user and current_user.role in ['admin','organiser'] %}
+  <div class="bg-red-50 border border-red-200 rounded-xl p-4">
+    <h3 class="text-sm font-semibold text-red-800 mb-2">Danger Zone</h3>
+    <p class="text-xs text-red-600 mb-3">Deleting this group removes all its scouts, crews and entries.</p>
+    <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/delete"
+          data-confirm="Delete group {{ group.name }} and all its data?">
+      <button type="submit" class="bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 rounded-xl transition">
+        Delete Group
+      </button>
     </form>
   </div>
   {% endif %}
-</div>
 
-{# Edit group modal #}
-{% if can_edit %}
-<div id="edit-group-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
-  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5">
-    <div class="flex items-center justify-between mb-4">
-      <h2 class="font-bold text-gray-800">Edit Group</h2>
-      <button onclick="document.getElementById('edit-group-modal').classList.add('hidden')"
-        class="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
-    </div>
-    <form method="post" action="/groups/{{ group.id }}/edit" class="space-y-3">
-      <input type="text" name="name" required value="{{ group.name }}"
-        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder="Group name *">
-      <input type="text" name="district" value="{{ group.district or '' }}"
-        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder="District">
-      <input type="text" name="region" value="{{ group.region or '' }}"
-        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder="Region">
-      <input type="text" name="contact_name" value="{{ group.contact_name or '' }}"
-        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder="Contact name">
-      <input type="email" name="contact_email" value="{{ group.contact_email or '' }}"
-        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-        placeholder="Contact email">
-      <div class="flex gap-2 pt-1">
-        <button type="submit" class="flex-1 bg-emerald-700 hover:bg-emerald-600 text-white font-semibold py-2.5 rounded-xl transition text-sm">Save</button>
-        <button type="button" onclick="document.getElementById('edit-group-modal').classList.add('hidden')"
-          class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 rounded-xl transition text-sm">Cancel</button>
-      </div>
-    </form>
-  </div>
 </div>
-{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
-document.getElementById('member-search').addEventListener('input', function() {
-  const q = this.value.toLowerCase();
-  document.querySelectorAll('.member-row').forEach(row => {
-    row.style.display = row.dataset.name.includes(q) ? '' : 'none';
-  });
-});
+function toggleSection(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.toggle('hidden');
+}
 </script>
 {% endblock %}

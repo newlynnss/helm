@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import Event, Race, RaceClass, Entry, Result, Crew, Participant
+from ..models import Event, Race, RaceClass, Entry, Result, Crew, Scout
 from ..templates import templates
 
 router = APIRouter(tags=["public"])
@@ -19,8 +19,8 @@ def public_event_page(code: str, request: Request, db: Session = Depends(get_db)
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.result),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.group),
         joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.crew).joinedload(Crew.group),
-        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.participant).joinedload(Participant.group),
-    ).filter(Event.registration_code == code.upper()).first()
+        joinedload(Event.races).joinedload(Race.classes).joinedload(RaceClass.entries).joinedload(Entry.scout).joinedload(Scout.group),
+    ).filter(Event.event_code == code.upper()).first()
 
     if not event:
         raise HTTPException(404, "Event not found")

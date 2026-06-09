@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Team — {{ event.name }} – Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto">
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/events/{{ event.id }}" class="text-slate-400 hover:text-slate-600 text-lg">←</a>
+    <div>
+      <h1 class="text-xl font-bold text-slate-900">Event Team</h1>
+      <p class="text-sm text-slate-400">{{ event.name }}</p>
+    </div>
+  </div>
+
+  {# Current assignments #}
+  <div class="card mb-5">
+    <div class="px-5 py-4 border-b border-slate-100 font-semibold text-slate-700">Assigned Team Members</div>
+    {% if event.assignments %}
+    <div class="divide-y divide-slate-50">
+      {% for a in event.assignments %}
+      <div class="px-5 py-3 flex items-center justify-between gap-3">
+        <div>
+          <div class="font-medium text-slate-800">{{ a.user.full_name or a.user.username }}</div>
+          <div class="text-xs text-slate-400">
+            @{{ a.user.username }}
+            {% if a.user.access_code %}
+              · Code: <span class="font-mono font-semibold text-brass">{{ a.user.access_code }}</span>
+            {% endif %}
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs px-2.5 py-1 rounded-full font-medium
+            {% if a.assignment_role == 'event_manager' %}bg-blue-100 text-blue-700
+            {% elif a.assignment_role == 'race_marshal' %}bg-amber-100 text-amber-700
+            {% else %}bg-slate-100 text-slate-600{% endif %}">
+            {{ a.assignment_role.replace('_', ' ') | title }}
+          </span>
+          <form method="post" action="/events/{{ event.id }}/team/{{ a.id }}/remove">
+            <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1 transition">Remove</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">No team members assigned yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-5">
+    {# Create new team member #}
+    <div class="card">
+      <div class="px-5 py-4 border-b border-slate-100 font-semibold text-slate-700 text-sm">Create New Member</div>
+      <form method="post" action="/events/{{ event.id }}/team/create" class="p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Full Name <span class="text-red-400">*</span></label>
+          <input type="text" name="full_name" required placeholder="e.g. Jane Smith" class="input">
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-1">Role</label>
+          <select name="assignment_role" class="input bg-white">
+            <option value="race_marshal">Race Marshal</option>
+            <option value="event_manager">Event Manager</option>
+          </select>
+        </div>
+        <button type="submit" class="btn-brass w-full text-sm py-2.5">Create &amp; Generate Code</button>
+        <p class="text-xs text-slate-400 text-center">An access code will be generated automatically.</p>
+      </form>
+    </div>
+  </div>
+
+  {# Invite organiser #}
+  <div class="card mt-5">
+    <div class="px-5 py-4 border-b border-slate-100 font-semibold text-slate-700 text-sm">Invite Co-Organiser</div>
+    <form method="post" action="/events/{{ event.id }}/invite-organiser" class="p-5 flex gap-3">
+      <input type="email" name="email" required placeholder="organiser@example.com" class="input flex-1">
+      <button type="submit" class="btn-primary text-sm py-2.5 px-4 whitespace-nowrap">Invite</button>
+    </form>
+    <p class="px-5 pb-4 text-xs text-slate-400">The organiser must already have a Helm account. They will gain access to this event.</p>
+  </div>
+
+</div>
+{% endblock %}

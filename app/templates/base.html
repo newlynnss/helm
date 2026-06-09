@@ -42,7 +42,23 @@
   </style>
   {% block head %}{% endblock %}
 </head>
-<body class="min-h-screen" data-user-role="{{ current_user.role if current_user else '' }}" data-user-id="{{ current_user.id if current_user else '' }}">
+
+{# Determine who is logged in #}
+{% set _logged_in = current_user or current_group %}
+{% set _role = current_user.role if current_user else ('group' if current_group else '') %}
+{% set _display_name = (current_user.full_name or current_user.username) if current_user else (current_group.name if current_group else '') %}
+
+{# Extract event_id from URL path for context-sensitive nav #}
+{% set _url_parts = request.url.path.split('/') %}
+{% set _nav_event_id = '' %}
+{% if _url_parts|length > 2 and _url_parts[1] == 'events' %}
+  {% set _nav_event_id = _url_parts[2] %}
+{% endif %}
+
+<body class="min-h-screen"
+      data-user-role="{{ _role }}"
+      data-user-id="{{ current_user.id if current_user else '' }}"
+      data-group-id="{{ current_group.id if current_group else '' }}">
 
   {# ── Broadcast notification banner ── #}
   <div id="notification-banner"
@@ -53,17 +69,17 @@
       class="text-white/70 hover:text-white text-xl leading-none">×</button>
   </div>
 
-  {% if current_user %}
+  {% if _logged_in %}
   {# ── Mobile top bar ── #}
   <header class="md:hidden fixed top-0 inset-x-0 z-50 bg-navy shadow-lg">
     <div class="flex items-center justify-between px-4 h-14">
-      <a href="/dashboard" class="flex items-center gap-2">
+      <a href="{{ '/my-group' if current_group else '/dashboard' }}" class="flex items-center gap-2">
         <span class="text-2xl">⚓</span>
         <span class="font-bold text-white tracking-wide text-base">Helm</span>
       </a>
       <div class="flex items-center gap-2">
         <div class="w-8 h-8 bg-brass/20 border border-brass/40 rounded-full flex items-center justify-center text-brass text-sm font-bold">
-          {{ (current_user.full_name or current_user.username)[0].upper() }}
+          {{ _display_name[0].upper() if _display_name else '?' }}
         </div>
         <form method="post" action="/auth/logout">
           <button class="text-xs text-navy-200 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition">Sign out</button>
@@ -86,17 +102,23 @@
 
     <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-0.5">
       {% set p = request.url.path %}
-      {% if current_user.role == 'volunteer' %}
-        <a href="/my-races" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/my-races' in p %}nav-active{% endif %}">
-          <span class="w-6 text-center text-lg">🚣</span> My Races
-        </a>
-      {% elif current_user.role == 'group_leader' %}
+
+      {# ── Group session nav ── #}
+      {% if current_group %}
         <a href="/my-group" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/my-group' in p %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">🏅</span> My Group
+        </a>
+
+      {# ── Race Marshal nav ── #}
+      {% elif current_user and current_user.role == 'race_marshal' %}
+        <a href="/my-races" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/my-races' in p %}nav-active{% endif %}">
+          <span class="w-6 text-center text-lg">🚣</span> My Races
         </a>
         <a href="/events" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/events' in p %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">📅</span> Events
         </a>
+
+      {# ── Admin / Organiser / Event Manager nav ── #}
       {% else %}
         <a href="/dashboard" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if p == '/dashboard' %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">🧭</span> Dashboard
@@ -104,16 +126,16 @@
         <a href="/events" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/events' in p and '/admin' not in p %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">📅</span> Events
         </a>
-        <a href="/groups" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/groups' in p %}nav-active{% endif %}">
-          <span class="w-6 text-center text-lg">⛵</span> Groups
-        </a>
-        <a href="/crews" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/crews' in p %}nav-active{% endif %}">
-          <span class="w-6 text-center text-lg">🛶</span> Crews
-        </a>
-        <a href="/participants" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/participants' in p %}nav-active{% endif %}">
-          <span class="w-6 text-center text-lg">🧑‍✈️</span> Participants
-        </a>
-        {% if current_user.role in ['admin', 'organiser'] %}
+
+        {# Groups / participants shown only when inside an event context #}
+        {% if _nav_event_id and _nav_event_id.isdigit() %}
+          <a href="/events/{{ _nav_event_id }}/groups"
+             class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/groups' in p %}nav-active{% endif %}">
+            <span class="w-6 text-center text-lg">⛵</span> Groups
+          </a>
+        {% endif %}
+
+        {% if current_user and current_user.role in ['admin', 'organiser'] %}
         <div class="pt-2 mt-1 border-t border-white/10">
           <div class="text-xs text-white/30 uppercase px-3 py-1 tracking-wider">Manage</div>
           <a href="/events/create" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition">
@@ -121,15 +143,19 @@
           </a>
         </div>
         {% endif %}
-        {% if current_user.role == 'admin' %}
+        {% if current_user and current_user.role == 'admin' %}
         <div class="pt-2 mt-1 border-t border-white/10">
           <div class="text-xs text-white/30 uppercase px-3 py-1 tracking-wider">Admin</div>
-          <a href="/admin/users" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/admin' in p %}nav-active{% endif %}">
+          <a href="/admin/users" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/admin/users' in p %}nav-active{% endif %}">
             <span class="w-6 text-center text-lg">👤</span> Users
+          </a>
+          <a href="/admin" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if p == '/admin' %}nav-active{% endif %}">
+            <span class="w-6 text-center text-lg">⚙️</span> Admin Panel
           </a>
         </div>
         {% endif %}
       {% endif %}
+
       <div class="pt-2 mt-1 border-t border-white/10">
         <a href="/help" class="flex items-center gap-3 px-3 py-3 rounded-xl text-sm text-white hover:bg-white/10 transition {% if '/help' in p %}nav-active{% endif %}">
           <span class="w-6 text-center text-lg">❓</span> Help
@@ -140,11 +166,15 @@
     <div class="p-4 border-t border-white/10">
       <div class="flex items-center gap-3 mb-3">
         <div class="w-9 h-9 bg-brass/20 border border-brass/40 rounded-full flex items-center justify-center text-brass font-bold text-sm">
-          {{ (current_user.full_name or current_user.username)[0].upper() }}
+          {{ _display_name[0].upper() if _display_name else '?' }}
         </div>
         <div class="flex-1 min-w-0">
-          <div class="text-sm font-medium text-white truncate">{{ current_user.full_name or current_user.username }}</div>
-          <div class="text-xs text-brass capitalize">{{ current_user.role.replace('_', ' ') }}</div>
+          <div class="text-sm font-medium text-white truncate">{{ _display_name }}</div>
+          <div class="text-xs text-brass capitalize">
+            {% if current_group %}Group Leader
+            {% elif current_user %}{{ current_user.role.replace('_', ' ') }}
+            {% endif %}
+          </div>
         </div>
       </div>
       <form method="post" action="/auth/logout">
@@ -157,7 +187,7 @@
   {% endif %}
 
   {# ── Main content ── #}
-  <main class="{% if current_user %}pt-14 pb-24 md:pt-0 md:pb-6 md:ml-56{% endif %} min-h-screen">
+  <main class="{% if _logged_in %}pt-14 pb-24 md:pt-0 md:pb-6 md:ml-56{% endif %} min-h-screen">
     {% if msg %}
     <div id="flash-msg" class="mx-4 mt-4 px-4 py-3 rounded-xl border flex items-start gap-3
       {% if msg_type == 'error' %}bg-red-50 border-red-200 text-red-800
@@ -172,25 +202,20 @@
   </main>
 
   {# ── Mobile bottom nav ── #}
-  {% if current_user %}
-  {# More menu overlay #}
+  {% if _logged_in %}
   <div id="more-menu" class="md:hidden hidden fixed inset-0 z-40" onclick="toggleMore()">
     <div class="absolute bottom-16 inset-x-0 bg-white border-t border-slate-200 shadow-2xl rounded-t-2xl p-4 pb-safe" onclick="event.stopPropagation()">
       <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-4"></div>
       {% set p = request.url.path %}
       <div class="grid grid-cols-4 gap-2">
-        <a href="/groups" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/groups' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+        {% if _nav_event_id and _nav_event_id.isdigit() and not current_group %}
+        <a href="/events/{{ _nav_event_id }}/groups" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/groups' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
           <span class="text-2xl">⛵</span><span class="text-xs font-medium">Groups</span>
         </a>
-        <a href="/crews" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/crews' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
-          <span class="text-2xl">🛶</span><span class="text-xs font-medium">Crews</span>
-        </a>
-        <a href="/participants" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/participants' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
-          <span class="text-2xl">🧑‍✈️</span><span class="text-xs font-medium">Members</span>
-        </a>
-        {% if current_user.role == 'admin' %}
-        <a href="/admin/users" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/admin' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
-          <span class="text-2xl">⚙️</span><span class="text-xs font-medium">Admin</span>
+        {% endif %}
+        {% if current_user and current_user.role == 'admin' %}
+        <a href="/admin/users" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/admin/users' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
+          <span class="text-2xl">👤</span><span class="text-xs font-medium">Users</span>
         </a>
         {% endif %}
         <a href="/help" onclick="toggleMore()" class="flex flex-col items-center py-3 px-2 rounded-2xl gap-1 {% if '/help' in p %}bg-navy/10 text-navy{% else %}text-slate-600 hover:bg-slate-50{% endif %}">
@@ -203,16 +228,13 @@
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white border-t border-slate-200 shadow-lg pb-safe">
     <div class="flex">
       {% set p = request.url.path %}
-      {% if current_user.role == 'volunteer' %}
-        <a href="/my-races" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/my-races' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
-          <span class="text-2xl">🚣</span><span>Races</span>
-        </a>
-        <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
-          <span class="text-2xl">📅</span><span>Events</span>
-        </a>
-      {% elif current_user.role == 'group_leader' %}
+      {% if current_group %}
         <a href="/my-group" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/my-group' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
           <span class="text-2xl">🏅</span><span>My Group</span>
+        </a>
+      {% elif current_user and current_user.role == 'race_marshal' %}
+        <a href="/my-races" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/my-races' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          <span class="text-2xl">🚣</span><span>Races</span>
         </a>
         <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
           <span class="text-2xl">📅</span><span>Events</span>
@@ -224,11 +246,8 @@
         <a href="/events" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/events' in p and '/admin' not in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
           <span class="text-2xl">📅</span><span>Events</span>
         </a>
-        <a href="/groups" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/groups' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
-          <span class="text-2xl">⛵</span><span>Groups</span>
-        </a>
         <button onclick="toggleMore()" id="more-btn"
-          class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/crews' in p or '/participants' in p or '/admin' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
+          class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs {% if '/groups' in p or '/admin' in p %}bottom-nav-active font-semibold{% else %}text-slate-500{% endif %}">
           <span class="text-2xl">⋯</span><span>More</span>
         </button>
       {% endif %}
