@@ -139,9 +139,10 @@ def register(
 
 @router.get("/code-login", response_class=HTMLResponse)
 def code_login_page(request: Request, db: Session = Depends(get_db)):
-    user = get_current_user(request, db)
-    if user:
+    if get_current_user(request, db):
         return RedirectResponse("/dashboard", status_code=302)
+    if get_current_group(request, db):
+        return RedirectResponse("/my-group", status_code=302)
     return templates.TemplateResponse(
         "code_login.html", {"request": request, "current_user": None, "current_group": None, **get_flash(request)}
     )
@@ -154,31 +155,41 @@ def code_login(
     access_code: str = Form(...),
     db: Session = Depends(get_db),
 ):
-    user = get_user_by_access_code(event_code, access_code, db)
-    if not user:
-        return templates.TemplateResponse(
-            "code_login.html",
-            {
-                "request": request,
-                "current_user": None,
-                "current_group": None,
-                "msg": "Event code or access code not recognised.",
-                "msg_type": "error",
-                "entered_event_code": event_code,
-                "entered_code": access_code,
-            },
-        )
-    token = create_access_token(user.id, user.username, user.role)
-    dest = "/my-races" if user.role == "race_marshal" else "/dashboard"
-    response = RedirectResponse("/auth/save-credentials", status_code=303)
-    response.set_cookie("access_token", token, httponly=True, max_age=60 * 60 * 24 * 365, samesite="lax")
-    # One-time cookie: show the credentials screen once, then clear it
     import json, base64
-    cred_data = base64.urlsafe_b64encode(
-        json.dumps({"event_code": event_code.strip().upper(), "access_code": user.access_code, "dest": dest}).encode()
-    ).decode()
-    response.set_cookie("pending_credentials", cred_data, httponly=False, max_age=120, samesite="lax")
-    return response
+
+    # 1. Try staff user (event_manager / race_marshal)
+    user = get_user_by_access_code(event_code, access_code, db)
+    if user:
+        token = create_access_token(user.id, user.username, user.role)
+        dest = "/my-races" if user.role == "race_marshal" else "/dashboard"
+        response = RedirectResponse("/auth/save-credentials", status_code=303)
+        response.set_cookie("access_token", token, httponly=True, max_age=60 * 60 * 24 * 365, samesite="lax")
+        cred_data = base64.urlsafe_b64encode(
+            json.dumps({"event_code": event_code.strip().upper(), "access_code": user.access_code, "dest": dest}).encode()
+        ).decode()
+        response.set_cookie("pending_credentials", cred_data, httponly=False, max_age=120, samesite="lax")
+        return response
+
+    # 2. Try group leader
+    group, event = get_group_by_access_code(event_code, access_code, db)
+    if group:
+        token = create_group_token(group.id, event.id)
+        response = RedirectResponse("/my-group", status_code=303)
+        response.set_cookie("group_token", token, httponly=True, max_age=60 * 60 * 24 * 365, samesite="lax")
+        return response
+
+    return templates.TemplateResponse(
+        "code_login.html",
+        {
+            "request": request,
+            "current_user": None,
+            "current_group": None,
+            "msg": "Event code or access code not recognised.",
+            "msg_type": "error",
+            "entered_event_code": event_code,
+            "entered_code": access_code,
+        },
+    )
 
 
 @router.get("/save-credentials", response_class=HTMLResponse)

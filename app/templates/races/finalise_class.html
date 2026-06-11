@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Finalise Results – {{ race_class.name }} – Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto">
+
+  {# Header #}
+  <div class="flex items-center gap-3 mb-5">
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/run" class="text-slate-400 hover:text-slate-600 text-lg flex-shrink-0">←</a>
+    <div>
+      <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-xl font-bold text-slate-800">Finalise Results — {{ race_class.name }}</h1>
+    </div>
+  </div>
+
+  {# Flash message #}
+  {% if msg %}
+  <div class="mb-4 px-4 py-3 rounded-xl text-sm font-medium
+    {% if msg_type == 'error' %}bg-red-50 text-red-700 border border-red-200
+    {% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+    {{ msg }}
+  </div>
+  {% endif %}
+
+  {# Already finalised banner #}
+  {% if already_finalised %}
+  <div class="card p-5 bg-emerald-50 border border-emerald-200 flex items-center gap-4 mb-5">
+    <span class="text-3xl flex-shrink-0">🔒</span>
+    <div>
+      <div class="font-bold text-emerald-800">Results are locked</div>
+      <div class="text-sm text-emerald-600 mt-0.5">These results are finalised. Only an organiser or admin can make further changes.</div>
+    </div>
+  </div>
+  {% elif pending_count > 0 %}
+  <div class="card p-4 bg-amber-50 border border-amber-200 flex items-start gap-3 mb-5">
+    <span class="text-xl flex-shrink-0">⚠️</span>
+    <div class="text-sm text-amber-800">
+      <strong>{{ pending_count }} entr{% if pending_count != 1 %}ies{% else %}y{% endif %} still pending</strong> — no result recorded yet.
+      You can still finalise, but those entries will be left with no recorded result.
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/run" class="underline ml-1">Go back to record →</a>
+    </div>
+  </div>
+  {% endif %}
+
+  {# Results table for review #}
+  <div class="card overflow-hidden mb-5">
+    <div class="px-4 py-3 bg-navy text-white flex items-center justify-between">
+      <h2 class="font-bold text-sm">{{ race_class.name }} — Final Results</h2>
+      <span class="text-xs text-white/60">{{ entries | length }} entries</span>
+    </div>
+    {% set finished = entries | selectattr('result') | selectattr('result.place') | rejectattr('result.dnf') | rejectattr('result.dns') | rejectattr('result.dsq') | sort(attribute='result.place') | list %}
+    {% set unfinished = (entries | selectattr('result') | selectattr('result.dnf') | list) + (entries | selectattr('result') | selectattr('result.dns') | list) + (entries | selectattr('result') | selectattr('result.dsq') | list) %}
+    {% set pending = entries | rejectattr('result') | list %}
+    {% if finished or unfinished %}
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
+          <th class="text-center px-3 py-2 w-12">Pos</th>
+          <th class="text-left px-4 py-2 w-12">Bib</th>
+          <th class="text-left px-4 py-2">Entry</th>
+          <th class="text-left px-4 py-2 hidden sm:table-cell">Group</th>
+          <th class="text-left px-4 py-2 hidden sm:table-cell">Heat</th>
+          <th class="text-right px-4 py-2">Time</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-50">
+        {% for entry in finished %}
+        <tr class="hover:bg-slate-50 transition {% if loop.index <= 3 %}font-medium{% endif %}">
+          <td class="px-3 py-3 text-center">
+            {% if loop.index == 1 %}<span class="text-xl">🥇</span>
+            {% elif loop.index == 2 %}<span class="text-xl">🥈</span>
+            {% elif loop.index == 3 %}<span class="text-xl">🥉</span>
+            {% else %}<span class="text-slate-500 font-bold text-sm">{{ entry.result.place }}</span>{% endif %}
+          </td>
+          <td class="px-4 py-3 font-mono text-xs text-slate-400">{{ entry.bib_number or '—' }}</td>
+          <td class="px-4 py-3 text-slate-800">{{ entry.display_name }}</td>
+          <td class="px-4 py-3 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+          <td class="px-4 py-3 text-slate-400 text-xs hidden sm:table-cell">
+            {% if entry.heat %}{{ entry.heat.name or 'Heat ' ~ entry.heat.heat_number }}{% else %}—{% endif %}
+          </td>
+          <td class="px-4 py-3 text-right font-mono text-slate-600 tabular-nums">
+            {{ entry.result.time_display }}
+            {% if entry.result.is_final %}<span class="ml-1 text-slate-300 text-xs">🔒</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% for entry in unfinished %}
+        <tr class="opacity-60">
+          <td class="px-3 py-2.5 text-center">
+            <span class="text-xs font-bold text-red-500 bg-red-50 px-1.5 py-0.5 rounded">{{ entry.result.status_label }}</span>
+          </td>
+          <td class="px-4 py-2.5 font-mono text-xs text-slate-400">{{ entry.bib_number or '—' }}</td>
+          <td class="px-4 py-2.5 text-slate-500">{{ entry.display_name }}</td>
+          <td class="px-4 py-2.5 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+          <td class="px-4 py-2.5 text-slate-400 text-xs hidden sm:table-cell">
+            {% if entry.heat %}{{ entry.heat.name or 'Heat ' ~ entry.heat.heat_number }}{% else %}—{% endif %}
+          </td>
+          <td class="px-4 py-2.5 text-right text-slate-300">—</td>
+        </tr>
+        {% endfor %}
+        {% for entry in pending %}
+        <tr class="opacity-30">
+          <td class="px-3 py-2.5 text-center text-slate-300 text-xs">—</td>
+          <td class="px-4 py-2.5 font-mono text-xs text-slate-300">{{ entry.bib_number or '—' }}</td>
+          <td class="px-4 py-2.5 text-slate-400 text-xs italic">{{ entry.display_name }}</td>
+          <td class="px-4 py-2.5 text-slate-300 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
+          <td class="px-4 py-2.5 text-slate-300 text-xs hidden sm:table-cell">—</td>
+          <td class="px-4 py-2.5 text-right text-slate-200 text-xs">no result</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="p-8 text-center text-slate-400 text-sm">No results recorded yet.</div>
+    {% endif %}
+  </div>
+
+  {# Confirm & lock form — only when not already finalised #}
+  {% if not already_finalised %}
+  <div class="card p-5">
+    <h3 class="font-semibold text-slate-800 mb-1">Lock these results</h3>
+    <p class="text-sm text-slate-500 mb-4">
+      Once confirmed, these results will be <strong>locked</strong> and can only be edited by an organiser or admin.
+      Do this when all heats are complete and results have been verified.
+    </p>
+    <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/finalise">
+      <label class="flex items-start gap-3 mb-5 cursor-pointer select-none">
+        <input type="checkbox" name="confirmed" value="yes" required
+          class="w-5 h-5 mt-0.5 accent-navy flex-shrink-0">
+        <span class="text-sm text-slate-700">
+          I confirm the above results for <strong>{{ race_class.name }}</strong> are correct and ready to be locked.
+        </span>
+      </label>
+      <div class="flex gap-3 flex-wrap">
+        <button type="submit"
+          class="bg-navy text-white font-bold text-sm px-6 py-3 rounded-xl hover:bg-navy-600 transition">
+          🔒 Lock Results
+        </button>
+        <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/run"
+          class="text-sm card px-5 py-3 text-slate-600 hover:border-navy/30 transition">
+          ← Back to Run Page
+        </a>
+      </div>
+    </form>
+  </div>
+  {% else %}
+  <div class="flex gap-3 flex-wrap">
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/run"
+      class="text-sm card px-5 py-3 text-slate-600 hover:border-navy/30 transition">
+      ← Run Page
+    </a>
+    <a href="/races/{{ race.id }}/results"
+      class="text-sm bg-emerald-700 hover:bg-emerald-600 text-white px-5 py-3 rounded-xl transition">
+      🏆 View Full Results
+    </a>
+    {% if can_manage %}
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record"
+      class="text-sm card px-5 py-3 text-slate-600 hover:border-navy/30 transition">
+      ✏️ Edit Results (Organiser)
+    </a>
+    {% endif %}
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

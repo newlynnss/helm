@@ -62,14 +62,71 @@
       Live updates active
     </div>
 
-    {% if not races %}
-    <div class="card p-10 text-center text-slate-400">
-      <div class="text-4xl mb-3">🚣</div>
-      <p class="text-sm">No races scheduled yet. Check back soon.</p>
+    {# ── Full Schedule ── #}
+    <div class="card overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
+        <span>📅</span>
+        <h2 class="font-semibold text-slate-700 text-sm">Schedule</h2>
+        {% if races %}
+        <span class="text-xs text-slate-400 ml-1">
+          {{ races | length }} activit{% if races | length != 1 %}ies{% else %}y{% endif %}
+        </span>
+        {% endif %}
+      </div>
+
+      {% if not races %}
+      <div class="px-4 py-8 text-center text-slate-400 text-sm">
+        <div class="text-3xl mb-2">🚣</div>
+        No activities scheduled yet. Check back soon.
+      </div>
+      {% else %}
+      <div class="divide-y divide-slate-50">
+        {% for race in races %}
+        <a href="#race-{{ race.id }}"
+          class="flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition no-underline">
+          <span class="text-xl flex-shrink-0">
+            {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+          </span>
+          <div class="flex-1 min-w-0">
+            <div class="font-medium text-slate-800 text-sm">{{ race.name }}</div>
+            <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-3">
+              {% if race.race_date %}
+              <span>{{ race.race_date.strftime('%d %b') }}{% if race.race_time %} · {{ race.race_time }}{% endif %}</span>
+              {% endif %}
+              {% if race.effective_location %}<span>📍 {{ race.effective_location }}</span>{% endif %}
+              {% if race.classes %}
+              <span class="text-slate-300">{{ race.classes | sort(attribute='sort_order') | map(attribute='name') | join(' · ') }}</span>
+              {% endif %}
+            </div>
+          </div>
+          <span class="flex-shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap
+            {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+            {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+            {% elif race.status == 'cancelled' %}bg-red-100 text-red-500
+            {% else %}bg-amber-100 text-amber-700{% endif %}">
+            {% if race.status == 'active' %}
+            <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>Live
+            {% elif race.status == 'completed' %}Finished
+            {% elif race.status == 'cancelled' %}Cancelled
+            {% else %}Upcoming{% endif %}
+          </span>
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    {# ── Results ── #}
+    {% set result_races = races | selectattr('status', 'in', ['active', 'completed']) | list %}
+    {% if result_races %}
+    <div class="flex items-center gap-3 pt-2">
+      <span class="text-xs font-semibold text-slate-400 uppercase tracking-widest">Results</span>
+      <div class="flex-1 h-px bg-slate-200"></div>
     </div>
     {% endif %}
 
     {% for race in races %}
+    {% if race.status in ['active', 'completed'] or race.classes | selectattr('entries') | list %}
     <div class="card overflow-hidden" id="race-{{ race.id }}" data-race-id="{{ race.id }}">
 
       {# Race header #}
@@ -148,6 +205,7 @@
       {% endif %}
 
     </div>
+    {% endif %}
     {% endfor %}
 
     <div class="text-center text-xs text-slate-300 py-4">
@@ -176,7 +234,6 @@
 
     evtSource.addEventListener('broadcast', function(e) {
       const data = JSON.parse(e.data);
-      // Show broadcast banner
       const banner = document.getElementById('broadcast-banner');
       const text = document.getElementById('broadcast-text');
       if (banner && text) {

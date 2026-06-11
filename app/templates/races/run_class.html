@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% block title %}Run {{ race_class.name }} – {{ race.name }} – Helm{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-3xl mx-auto">
+
+  {# Header #}
+  <div class="flex items-start gap-3 mb-5">
+    <a href="/races/{{ race.id }}" class="text-slate-400 hover:text-slate-600 text-lg mt-0.5 flex-shrink-0">←</a>
+    <div class="flex-1 min-w-0">
+      <div class="text-xs text-slate-400 uppercase tracking-wide">{{ race.event.name }} · {{ race.name }}</div>
+      <h1 class="text-xl font-bold text-slate-800 leading-tight">{{ race_class.name }}</h1>
+      <div class="text-sm text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+        {% if race_class.class_date %}<span>📅 {{ race_class.class_date.strftime('%d %b') }}{% if race_class.class_time %} {{ race_class.class_time }}{% endif %}</span>
+        {% elif race.race_date %}<span>📅 {{ race.race_date.strftime('%d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</span>{% endif %}
+        {% if race_class.effective_location %}<span>📍 {{ race_class.effective_location }}</span>{% endif %}
+        <span>{{ entries | length }} entr{% if entries | length != 1 %}ies{% else %}y{% endif %}</span>
+        {% if already_finalised %}<span class="text-emerald-600 font-medium">🔒 Finalised</span>{% endif %}
+      </div>
+    </div>
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/finalise"
+      class="flex-shrink-0 text-xs bg-brass text-white font-semibold px-3 py-2 rounded-xl hover:bg-brass-dark transition">
+      🏁 Finalise
+    </a>
+  </div>
+
+  {# Flash message #}
+  {% if msg %}
+  <div class="mb-4 px-4 py-3 rounded-xl text-sm font-medium
+    {% if msg_type == 'error' %}bg-red-50 text-red-700 border border-red-200
+    {% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+    {{ msg }}
+  </div>
+  {% endif %}
+
+  {# ── Heats ── #}
+  {% if heats %}
+  <div class="space-y-4">
+    {% for heat in heats %}
+    {% set heat_entries = entries_by_heat.get(heat.id, []) %}
+    <div class="card overflow-hidden">
+
+      {# Heat header #}
+      <div class="px-4 py-3 border-b flex items-start justify-between gap-3
+        {% if heat.status == 'active' %}bg-emerald-50 border-emerald-200
+        {% elif heat.status == 'completed' %}bg-slate-50 border-slate-200
+        {% else %}border-slate-100{% endif %}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-bold text-slate-800">{{ heat.name or 'Heat ' ~ heat.heat_number }}</span>
+            <span class="text-xs px-2 py-0.5 rounded-full font-medium capitalize
+              {% if heat.status == 'active' %}bg-emerald-100 text-emerald-700
+              {% elif heat.status == 'completed' %}bg-slate-100 text-slate-500
+              {% else %}bg-amber-100 text-amber-700{% endif %}">
+              {% if heat.status == 'active' %}🟢 Live{% elif heat.status == 'completed' %}✅ Done{% else %}Scheduled{% endif %}
+            </span>
+          </div>
+          <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-3">
+            {% if heat.heat_time %}<span>🕐 {{ heat.heat_time }}</span>{% endif %}
+            {% if heat.location %}<span>📍 {{ heat.location }}</span>{% endif %}
+            {% if heat.started_at %}<span>Started {{ heat.started_at.strftime('%H:%M') }}</span>{% endif %}
+            <span>{{ heat_entries | length }} entr{% if heat_entries | length != 1 %}ies{% else %}y{% endif %}</span>
+          </div>
+        </div>
+        {# Heat action buttons #}
+        <div class="flex flex-wrap gap-2 flex-shrink-0 items-start">
+          {% if heat.status == 'scheduled' %}
+          <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/start">
+            <button type="submit"
+              class="bg-navy text-white text-sm font-bold px-4 py-2 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">
+              ▶ Start
+            </button>
+          </form>
+          {% elif heat.status == 'active' %}
+          <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/tap?heat_id={{ heat.id }}"
+            class="bg-emerald-600 text-white text-sm font-bold px-4 py-2 rounded-xl hover:bg-emerald-700 transition whitespace-nowrap">
+            🔴 Record Now
+          </a>
+          {% endif %}
+          {# Manage Results — manual table edit #}
+          <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/tap?heat_id={{ heat.id }}"
+            class="text-xs bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 px-3 py-2 rounded-xl transition font-medium whitespace-nowrap">
+            {% if heat.status == 'completed' %}✏️ Re-record{% else %}📋 Tap Results{% endif %}
+          </a>
+          {% if can_manage %}
+          <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record"
+            class="text-xs bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 px-3 py-2 rounded-xl transition font-medium whitespace-nowrap">
+            📊 Edit Table
+          </a>
+          <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/delete"
+            data-confirm="Delete {{ heat.name or 'Heat ' ~ heat.heat_number }}?">
+            <button class="text-slate-300 hover:text-red-500 text-lg leading-none px-1">×</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+
+      {# Entries in this heat #}
+      {% if heat_entries %}
+      <div class="divide-y divide-slate-50">
+        {% set bibbed = heat_entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+        {% set unbibbed = heat_entries | rejectattr('bib_number') | list %}
+        {% for entry in bibbed + unbibbed %}
+        <div class="flex items-center gap-3 px-4 py-2.5">
+          {% if entry.bib_number %}
+          <span class="font-mono font-bold text-navy w-8 text-sm flex-shrink-0">{{ entry.bib_number }}</span>
+          {% else %}
+          <span class="w-8 flex-shrink-0"></span>
+          {% endif %}
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium text-slate-800 truncate">{{ entry.display_name }}</div>
+            <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+          </div>
+          {% if entry.result %}
+          <div class="text-xs font-semibold flex-shrink-0
+            {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
+            {% elif entry.result.place %}text-emerald-600{% else %}text-slate-400{% endif %}">
+            {% if entry.result.place %}
+              {{ entry.result.place }}{% if entry.result.time_seconds %} · {{ entry.result.time_display }}{% endif %}
+            {% elif entry.result.dnf %}DNF
+            {% elif entry.result.dns %}DNS
+            {% elif entry.result.dsq %}DSQ
+            {% else %}—{% endif %}
+            {% if entry.result.is_final %} 🔒{% endif %}
+          </div>
+          {% else %}
+          <span class="text-xs text-slate-300 flex-shrink-0">pending</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="px-4 py-4 text-xs text-slate-400 text-center">
+        No entries assigned to this heat.
+        <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage" class="text-navy hover:underline ml-1">Assign via Manage Entries →</a>
+      </div>
+      {% endif %}
+
+    </div>
+    {% endfor %}
+  </div>
+
+  {# Unheated entries — entries not assigned to any heat #}
+  {% if unheated_entries %}
+  <div class="card overflow-hidden mt-4">
+    <div class="px-4 py-3 border-b border-slate-100 bg-amber-50/50 flex items-center justify-between">
+      <span class="text-sm font-semibold text-amber-700">⚠️ Unassigned entries (no heat)</span>
+      <span class="text-xs text-amber-600">{{ unheated_entries | length }} total</span>
+    </div>
+    <div class="divide-y divide-slate-50">
+      {% for entry in unheated_entries %}
+      <div class="flex items-center gap-3 px-4 py-2.5">
+        {% if entry.bib_number %}
+        <span class="font-mono font-bold text-navy w-8 text-sm flex-shrink-0">{{ entry.bib_number }}</span>
+        {% else %}
+        <span class="w-8 flex-shrink-0"></span>
+        {% endif %}
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium text-slate-800 truncate">{{ entry.display_name }}</div>
+          <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-xs text-slate-500">
+      Use <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/manage" class="text-navy hover:underline">Manage Entries</a> to assign these to a heat.
+    </div>
+  </div>
+  {% endif %}
+
+  {% else %}
+  {# No heats defined — direct start option #}
+  <div class="card p-5 mb-4">
+    <p class="text-sm text-slate-600 mb-1 font-medium">No heats defined</p>
+    <p class="text-xs text-slate-400 mb-4">All {{ entries | length }} entr{% if entries | length != 1 %}ies{% else %}y{% endif %} will race together. Start recording directly, or add heats below first.</p>
+    <div class="flex gap-3 flex-wrap">
+      {% if race.status in ['scheduled', 'active'] %}
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/tap"
+        class="bg-navy text-white text-sm font-bold px-5 py-2.5 rounded-xl hover:bg-navy-600 transition">
+        🚦 Start &amp; Record
+      </a>
+      {% endif %}
+      {% if can_manage %}
+      <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/record"
+        class="text-sm bg-white border border-slate-200 text-slate-600 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition">
+        📊 Edit Results Table
+      </a>
+      {% endif %}
+    </div>
+  </div>
+
+  {# Entries flat view when no heats #}
+  {% if entries %}
+  <div class="card overflow-hidden mb-4">
+    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-100 text-xs font-semibold text-slate-500 uppercase tracking-wide">Entries</div>
+    <div class="divide-y divide-slate-50">
+      {% set bibbed = entries | selectattr('bib_number') | sort(attribute='bib_number') | list %}
+      {% set unbibbed = entries | rejectattr('bib_number') | list %}
+      {% for entry in bibbed + unbibbed %}
+      <div class="flex items-center gap-3 px-4 py-2.5">
+        {% if entry.bib_number %}
+        <span class="font-mono font-bold text-navy w-8 text-sm flex-shrink-0">{{ entry.bib_number }}</span>
+        {% else %}
+        <span class="w-8 flex-shrink-0"></span>
+        {% endif %}
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium text-slate-800 truncate">{{ entry.display_name }}</div>
+          <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
+        </div>
+        {% if entry.result %}
+        <div class="text-xs font-semibold flex-shrink-0
+          {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
+          {% elif entry.result.place %}text-emerald-600{% else %}text-slate-400{% endif %}">
+          {% if entry.result.place %}{{ entry.result.place }}{% if entry.result.time_seconds %} · {{ entry.result.time_display }}{% endif %}
+          {% elif entry.result.dnf %}DNF{% elif entry.result.dns %}DNS{% elif entry.result.dsq %}DSQ
+          {% else %}—{% endif %}
+        </div>
+        {% else %}
+        <span class="text-xs text-slate-300 flex-shrink-0">pending</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  {# Add Heat #}
+  <div class="card overflow-hidden mt-4">
+    <button onclick="document.getElementById('add-heat-form').classList.toggle('hidden')"
+      class="w-full flex items-center gap-2 px-4 py-3 text-sm text-navy font-medium hover:bg-slate-50 transition">
+      <span class="text-base">＋</span> Add Heat
+    </button>
+    <form id="add-heat-form" method="post"
+      action="/races/{{ race.id }}/classes/{{ race_class.id }}/heats/add"
+      class="hidden px-4 pb-4 bg-slate-50 border-t border-slate-100">
+      <div class="flex gap-2 pt-3">
+        <input type="text" name="name" placeholder="Name (e.g. Heat A)"
+          class="flex-1 input text-sm py-1.5">
+        <input type="time" name="heat_time" class="w-28 input text-sm py-1.5" title="Start time">
+      </div>
+      <div class="flex gap-2 mt-2">
+        <input type="text" name="location" placeholder="Location (optional)" class="flex-1 input text-sm py-1.5">
+        <button type="submit"
+          class="bg-navy text-white text-xs px-4 py-1.5 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">
+          Add Heat
+        </button>
+      </div>
+    </form>
+  </div>
+
+  {# Finalise CTA #}
+  <div class="mt-6 card p-5 {% if already_finalised %}bg-emerald-50 border border-emerald-200{% else %}bg-slate-50 border-dashed{% endif %} flex items-center justify-between gap-4">
+    <div>
+      {% if already_finalised %}
+      <div class="font-semibold text-emerald-700">🔒 Results Finalised</div>
+      <div class="text-xs text-emerald-600 mt-0.5">Results are locked. Only an organiser can make further edits.</div>
+      {% else %}
+      <div class="font-semibold text-slate-700">All done?</div>
+      <div class="text-xs text-slate-400 mt-0.5">Review and lock results so they can't be changed accidentally.</div>
+      {% endif %}
+    </div>
+    <a href="/races/{{ race.id }}/classes/{{ race_class.id }}/finalise"
+      class="flex-shrink-0 {% if already_finalised %}bg-emerald-600 hover:bg-emerald-700{% else %}bg-brass hover:bg-brass-dark{% endif %} text-white font-bold text-sm px-5 py-2.5 rounded-xl transition">
+      {% if already_finalised %}View Finalised Results{% else %}🏁 Finalise Results{% endif %}
+    </a>
+  </div>
+
+</div>
+{% endblock %}

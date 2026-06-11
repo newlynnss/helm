@@ -1,11 +1,12 @@
-from fastapi import APIRouter, Depends, Form, Request, HTTPException
+from fastapi import APIRouter, Depends, Form, Query, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session, joinedload
 from datetime import date as _date
+from typing import Optional
 
 from ..database import get_db
 from ..auth import get_current_user, get_session_context
-from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Scout, Heat
+from ..models import Event, Race, RaceClass, Entry, Result, Group, Crew, Scout, Heat, RaceAssignment
 from ..dependencies import get_flash, flash_url, parse_time_seconds
 from ..templates import templates
 from ..sse import broadcast as sse_broadcast
@@ -18,6 +19,7 @@ def _base(request, db, **kw):
 
 
 def _can_manage(user, event):
+    """Organisers and event managers only — used for race/class-level management."""
     if not user:
         return False
     if user.role == "admin":
@@ -28,6 +30,26 @@ def _can_manage(user, event):
         if a.user_id == user.id and a.assignment_role == "event_manager":
             return True
     return False
+
+
+def _can_manage_entries(user, race, db=None):
+    """Organisers, event managers, AND assigned race marshals can manage entries."""
+    if _can_manage(user, race.event):
+        return True
+    if not user or user.role != "race_marshal":
+        return False
+    # Must be assigned to this event
+    if not any(a.user_id == user.id for a in race.event.assignments):
+        return False
+    # If pinned to specific races, only allow those
+    if db:
+        any_pinned = db.query(RaceAssignment).join(Race).filter(
+            Race.event_id == race.event_id,
+            RaceAssignment.user_id == user.id,
+        ).count() > 0
+        if any_pinned:
+            return any(ra.user_id == user.id for ra in race.marshal_assignments)
+    return True
 
 
 def _can_enter(user, event):
@@ -196,11 +218,12 @@ def add_entry(
 def manage_class(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
     user = get_current_user(request, db)
     race = db.query(Race).options(
-        joinedload(Race.event).joinedload(Event.assignments)
+        joinedload(Race.event).joinedload(Event.assignments),
+        joinedload(Race.marshal_assignments),
     ).filter(Race.id == race_id).first()
     if not race or not user:
         return RedirectResponse("/auth/login", status_code=302)
-    if not _can_manage(user, race.event):
+    if not _can_manage_entries(user, race, db):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
 
     rc = db.query(RaceClass).filter(RaceClass.id == class_id, RaceClass.race_id == race_id).first()
@@ -286,7 +309,13 @@ def record_results(race_id: int, class_id: int, request: Request, db: Session = 
 
 
 @router.get("/races/{race_id}/classes/{class_id}/tap", response_class=HTMLResponse)
-def tap_results_page(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+def tap_results_page(
+    race_id: int,
+    class_id: int,
+    request: Request,
+    heat_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+):
     user = get_current_user(request, db)
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments)
@@ -300,7 +329,7 @@ def tap_results_page(race_id: int, class_id: int, request: Request, db: Session 
     if not rc:
         raise HTTPException(404)
 
-    entries = db.query(Entry).options(
+    entries_q = db.query(Entry).options(
         joinedload(Entry.group),
         joinedload(Entry.crew),
         joinedload(Entry.scout),
@@ -309,7 +338,12 @@ def tap_results_page(race_id: int, class_id: int, request: Request, db: Session 
         Entry.race_id == race_id,
         Entry.class_id == class_id,
         Entry.status != "scratched",
-    ).order_by(Entry.bib_number).all()
+    )
+    if heat_id:
+        entries_q = entries_q.filter(Entry.heat_id == heat_id)
+    entries = entries_q.order_by(Entry.bib_number).all()
+
+    heat = db.query(Heat).filter(Heat.id == heat_id, Heat.race_id == race_id).first() if heat_id else None
 
     return templates.TemplateResponse(
         "entries/tap_results.html",
@@ -318,6 +352,7 @@ def tap_results_page(race_id: int, class_id: int, request: Request, db: Session 
             "race": race,
             "race_class": rc,
             "entries": entries,
+            "heat": heat,
             **get_flash(request),
         },
     )
@@ -325,6 +360,7 @@ def tap_results_page(race_id: int, class_id: int, request: Request, db: Session 
 
 @router.post("/races/{race_id}/classes/{class_id}/tap")
 async def save_tap_results(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+    from datetime import datetime
     user = get_current_user(request, db)
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments)
@@ -332,21 +368,32 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
     if not race or not user or not _can_enter(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
 
+    # Block non-managers from overwriting finalised results
+    finalised = db.query(Result).join(Entry).filter(
+        Entry.race_id == race_id,
+        Entry.class_id == class_id,
+        Result.is_final == True,
+    ).first()
+    if finalised and not _can_manage(user, race.event):
+        return RedirectResponse(
+            flash_url(
+                f"/races/{race_id}/classes/{class_id}/run",
+                "Results are finalised — only an organiser can edit",
+                "error",
+            ),
+            status_code=303,
+        )
+
     form = await request.form()
-    # finish_order is a comma-separated list of entry IDs in finishing order
-    # dnf_ids and dns_ids are comma-separated lists
-    finish_order_raw = form.get("finish_order", "").strip()
-    dnf_ids_raw = form.get("dnf_ids", "").strip()
-    dns_ids_raw = form.get("dns_ids", "").strip()
-    entry_times_raw = form.get("entry_times", "").strip()
+    heat_id_raw = form.get("heat_id", "").strip()
+    heat_id = int(heat_id_raw) if heat_id_raw.isdigit() else None
 
-    finish_order = [int(x) for x in finish_order_raw.split(",") if x.strip().isdigit()]
-    dnf_ids = {int(x) for x in dnf_ids_raw.split(",") if x.strip().isdigit()}
-    dns_ids = {int(x) for x in dns_ids_raw.split(",") if x.strip().isdigit()}
+    finish_order = [int(x) for x in form.get("finish_order", "").split(",") if x.strip().isdigit()]
+    dnf_ids = {int(x) for x in form.get("dnf_ids", "").split(",") if x.strip().isdigit()}
+    dns_ids = {int(x) for x in form.get("dns_ids", "").split(",") if x.strip().isdigit()}
 
-    # entry_times: "entry_id:seconds,..." — captured from live race timer
     entry_times: dict[int, float] = {}
-    for part in entry_times_raw.split(","):
+    for part in form.get("entry_times", "").split(","):
         if ":" in part:
             try:
                 eid_s, secs_s = part.split(":", 1)
@@ -354,12 +401,15 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
             except (ValueError, TypeError):
                 pass
 
-    entries = db.query(Entry).filter(
+    # Load only entries that belong to this heat (if heat-specific) or all entries
+    entries_q = db.query(Entry).filter(
         Entry.race_id == race_id,
         Entry.class_id == class_id,
         Entry.status != "scratched",
-    ).all()
-    entry_map = {e.id: e for e in entries}
+    )
+    if heat_id:
+        entries_q = entries_q.filter(Entry.heat_id == heat_id)
+    entry_map = {e.id: e for e in entries_q.all()}
 
     place = 1
     for entry_id in finish_order:
@@ -371,9 +421,7 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
             r = Result(entry_id=entry_id, recorded_by=user.id)
             db.add(r)
         r.place = place
-        r.dnf = False
-        r.dns = False
-        r.dsq = False
+        r.dnf = r.dns = r.dsq = False
         r.recorded_by = user.id
         if entry_id in entry_times:
             r.time_seconds = round(entry_times[entry_id], 2)
@@ -389,8 +437,7 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
             db.add(r)
         r.place = None
         r.dnf = True
-        r.dns = False
-        r.dsq = False
+        r.dns = r.dsq = False
         r.recorded_by = user.id
 
     for entry_id in dns_ids:
@@ -407,10 +454,17 @@ async def save_tap_results(race_id: int, class_id: int, request: Request, db: Se
         r.dsq = False
         r.recorded_by = user.id
 
+    # Mark heat complete if this was a heat-specific session
+    if heat_id:
+        heat = db.query(Heat).filter(Heat.id == heat_id, Heat.race_id == race_id).first()
+        if heat:
+            heat.status = "completed"
+
     db.commit()
     sse_broadcast("results_updated", {"race_id": race_id, "class_id": class_id, "race_name": race.name, "event_id": race.event_id})
+    # Return to the class run page so marshal can start the next heat
     return RedirectResponse(
-        flash_url(f"/races/{race_id}/results", "Results saved"),
+        flash_url(f"/races/{race_id}/classes/{class_id}/run", "Results saved ✓"),
         status_code=303,
     )
 
@@ -426,7 +480,7 @@ async def quick_add_entry(
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments)
     ).filter(Race.id == race_id).first()
-    if not race or not user or not _can_manage(user, race.event):
+    if not race or not user or not _can_manage_entries(user, race, db):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
 
     form = await request.form()
@@ -507,7 +561,7 @@ async def save_bibs_only(
     race = db.query(Race).options(
         joinedload(Race.event).joinedload(Event.assignments)
     ).filter(Race.id == race_id).first()
-    if not race or not user or not _can_manage(user, race.event):
+    if not race or not user or not _can_manage_entries(user, race, db):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
 
     form = await request.form()
@@ -524,10 +578,13 @@ async def save_bibs_only(
             else:
                 bib_to_entry[bib] = entry.id
         entry.bib_number = bib or None
+        # Also save heat assignment
+        heat_raw = form.get(f"entry_{entry.id}_heat", "").strip()
+        entry.heat_id = int(heat_raw) if heat_raw.isdigit() else None
 
     db.commit()
     return RedirectResponse(
-        flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Bib numbers saved"),
+        flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Saved"),
         status_code=303,
     )
 
@@ -545,6 +602,22 @@ async def save_results_inline(
     ).filter(Race.id == race_id).first()
     if not race or not user or not _can_manage(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
+
+    # Only organisers/managers can edit finalised results
+    finalised = db.query(Result).join(Entry).filter(
+        Entry.race_id == race_id,
+        Entry.class_id == class_id,
+        Result.is_final == True,
+    ).first()
+    if finalised and not _can_manage(user, race.event):
+        return RedirectResponse(
+            flash_url(
+                f"/races/{race_id}/classes/{class_id}/record",
+                "Results are finalised — only an organiser can edit",
+                "error",
+            ),
+            status_code=303,
+        )
 
     form = await request.form()
     entries = db.query(Entry).filter(

@@ -76,7 +76,6 @@
             <th class="text-left px-4 py-2">Entry</th>
             <th class="text-left px-4 py-2 hidden sm:table-cell">Group</th>
             <th class="text-right px-4 py-2">Time</th>
-            <th class="text-right px-4 py-2">Points</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-50">
@@ -98,7 +97,6 @@
             <td class="px-4 py-3 text-slate-800">{{ entry.display_name }}</td>
             <td class="px-4 py-3 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
             <td class="px-4 py-3 text-right font-mono text-slate-600 tabular-nums">{{ entry.result.time_display }}</td>
-            <td class="px-4 py-3 text-right font-semibold text-brass tabular-nums">{{ entry.result.points or '—' }}</td>
           </tr>
           {% endfor %}
 
@@ -111,7 +109,6 @@
             <td class="px-4 py-2.5 text-slate-500">{{ entry.display_name }}</td>
             <td class="px-4 py-2.5 text-slate-400 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
             <td class="px-4 py-2.5 text-right text-slate-300">—</td>
-            <td class="px-4 py-2.5 text-right text-slate-300">—</td>
           </tr>
           {% endfor %}
 
@@ -122,7 +119,6 @@
             <td class="px-4 py-2.5 text-slate-400 text-xs italic">{{ entry.display_name }}</td>
             <td class="px-4 py-2.5 text-slate-300 text-xs hidden sm:table-cell">{{ entry.group_name }}</td>
             <td class="px-4 py-2.5 text-right text-slate-200 text-xs">awaiting</td>
-            <td class="px-4 py-2.5 text-right text-slate-200 text-xs">—</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -131,27 +127,6 @@
   </div>
   {% endif %}
   {% endfor %}
-
-  {# Group points rollup #}
-  {% if group_leaderboard %}
-  <div class="card overflow-hidden">
-    <div class="px-4 py-3 bg-brass/10 border-b border-brass/20">
-      <h2 class="font-bold text-brass-dark text-sm">🏆 Group Points Total</h2>
-    </div>
-    <table class="w-full text-sm">
-      <tbody class="divide-y divide-slate-50">
-        {% for g in group_leaderboard %}
-        <tr class="hover:bg-slate-50 transition {% if loop.index <= 3 %}bg-brass/5{% endif %}">
-          <td class="px-4 py-3 w-10 text-center font-bold text-slate-400 text-sm">{{ loop.index }}</td>
-          <td class="px-4 py-3 font-medium text-slate-800">{{ g.name }}</td>
-          <td class="px-4 py-3 text-right font-bold text-brass text-lg">{{ g.total_points | round(1) }}</td>
-          <td class="px-4 py-3 text-right text-xs text-slate-400">{{ g.entries }} entr{% if g.entries != 1 %}ies{% else %}y{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
 
   {% if not race.classes %}
   <div class="card p-10 text-center">

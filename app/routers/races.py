@@ -258,6 +258,20 @@ def add_class(
     return RedirectResponse(flash_url(f"/races/{race_id}", f"Class '{name}' added"), status_code=303)
 
 
+def _can_enter_results(user, event):
+    """Any assigned staff can enter results / manage heats."""
+    if not user:
+        return False
+    if user.role in ("admin",):
+        return True
+    if user.role == "organiser" and event.organiser_id == user.id:
+        return True
+    for a in event.assignments:
+        if a.user_id == user.id:
+            return True
+    return False
+
+
 @router.post("/races/{race_id}/classes/{class_id}/heats/add")
 def add_heat(
     race_id: int,
@@ -270,7 +284,7 @@ def add_heat(
 ):
     user = get_current_user(request, db)
     race = db.query(Race).options(joinedload(Race.event).joinedload(Event.assignments)).filter(Race.id == race_id).first()
-    if not race or not _can_manage(user, race.event):
+    if not race or not _can_enter_results(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
     count = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).count()
     db.add(Heat(
@@ -282,7 +296,46 @@ def add_heat(
         location=location.strip() or None,
     ))
     db.commit()
-    return RedirectResponse(flash_url(f"/races/{race_id}", "Heat added"), status_code=303)
+    return RedirectResponse(
+        flash_url(f"/races/{race_id}/classes/{class_id}/run", "Heat added ✓"), status_code=303
+    )
+
+
+@router.post("/races/{race_id}/heats/{heat_id}/start")
+def start_heat(race_id: int, heat_id: int, request: Request, db: Session = Depends(get_db)):
+    """Start a specific heat: activates it, activates parent race if needed, redirects to tap-to-finish."""
+    user = get_current_user(request, db)
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments)
+    ).filter(Race.id == race_id).first()
+    if not race or not user or not _can_enter_results(user, race.event):
+        raise HTTPException(403)
+
+    heat = db.query(Heat).filter(Heat.id == heat_id, Heat.race_id == race_id).first()
+    if not heat:
+        raise HTTPException(404, "Heat not found")
+
+    heat.status = "active"
+    heat.started_at = datetime.now()
+
+    # Activate parent race if not already active
+    if race.status == "scheduled":
+        race.status = "active"
+        race.started_at = datetime.now()
+
+    db.commit()
+
+    sse_broadcast("race_started", {
+        "race_id": race_id,
+        "race_name": race.name,
+        "event_id": race.event_id,
+        "started_at_ms": int(heat.started_at.timestamp() * 1000),
+    })
+
+    return RedirectResponse(
+        f"/races/{race_id}/classes/{heat.class_id}/tap?heat_id={heat_id}",
+        status_code=303,
+    )
 
 
 @router.post("/races/{race_id}/heats/{heat_id}/delete")
@@ -293,9 +346,13 @@ def delete_heat(race_id: int, heat_id: int, request: Request, db: Session = Depe
         return RedirectResponse(f"/races/{race_id}", status_code=302)
     heat = db.query(Heat).filter(Heat.id == heat_id, Heat.race_id == race_id).first()
     if heat:
+        class_id = heat.class_id
         db.delete(heat)
         db.commit()
-    return RedirectResponse(flash_url(f"/races/{race_id}", "Heat deleted"), status_code=303)
+        return RedirectResponse(
+            flash_url(f"/races/{race_id}/classes/{class_id}/run", "Heat deleted"), status_code=303
+        )
+    return RedirectResponse(f"/races/{race_id}", status_code=302)
 
 
 @router.post("/races/{race_id}/start")
@@ -412,3 +469,193 @@ def delete_class(
         db.delete(rc)
         db.commit()
     return RedirectResponse(flash_url(f"/races/{race_id}", "Class deleted"), status_code=303)
+
+
+# ── Run Class page ──────────────────────────────────────────────────────────
+
+@router.get("/races/{race_id}/classes/{class_id}/run", response_class=HTMLResponse)
+def run_class_page(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+    """Class run page — marshal-facing: heats with start/record buttons, finalise CTA."""
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/auth/login", status_code=302)
+
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments),
+        joinedload(Race.marshal_assignments),
+    ).filter(Race.id == race_id).first()
+    if not race:
+        raise HTTPException(404, "Race not found")
+    if not _can_enter_results(user, race.event):
+        return RedirectResponse(f"/races/{race_id}", status_code=302)
+
+    rc = db.query(RaceClass).filter(
+        RaceClass.id == class_id, RaceClass.race_id == race_id
+    ).first()
+    if not rc:
+        raise HTTPException(404, "Class not found")
+
+    heats = (
+        db.query(Heat)
+        .filter(Heat.race_id == race_id, Heat.class_id == class_id)
+        .order_by(Heat.heat_number)
+        .all()
+    )
+
+    entries = (
+        db.query(Entry)
+        .options(
+            joinedload(Entry.group),
+            joinedload(Entry.crew),
+            joinedload(Entry.scout),
+            joinedload(Entry.result),
+        )
+        .filter(
+            Entry.race_id == race_id,
+            Entry.class_id == class_id,
+            Entry.status != "scratched",
+        )
+        .order_by(Entry.bib_number)
+        .all()
+    )
+
+    # Group entries by heat_id for the template
+    entries_by_heat = {}
+    unheated_entries = []
+    for entry in entries:
+        if entry.heat_id:
+            entries_by_heat.setdefault(entry.heat_id, []).append(entry)
+        else:
+            unheated_entries.append(entry)
+
+    # Finalised if all results (that exist) have is_final=True
+    results_with_data = [e for e in entries if e.result]
+    already_finalised = bool(results_with_data) and all(e.result.is_final for e in results_with_data)
+
+    return templates.TemplateResponse(
+        "races/run_class.html",
+        {
+            **_base(request, db),
+            "race": race,
+            "race_class": rc,
+            "heats": heats,
+            "entries": entries,
+            "entries_by_heat": entries_by_heat,
+            "unheated_entries": unheated_entries,
+            "can_manage": _can_manage(user, race.event),
+            "can_enter_results": True,
+            "already_finalised": already_finalised,
+            **get_flash(request),
+        },
+    )
+
+
+# ── Finalise Class page ─────────────────────────────────────────────────────
+
+@router.get("/races/{race_id}/classes/{class_id}/finalise", response_class=HTMLResponse)
+def finalise_class_page(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+    """Review & lock results for a class."""
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/auth/login", status_code=302)
+
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments),
+    ).filter(Race.id == race_id).first()
+    if not race:
+        raise HTTPException(404)
+    if not _can_enter_results(user, race.event):
+        return RedirectResponse(f"/races/{race_id}", status_code=302)
+
+    rc = db.query(RaceClass).filter(
+        RaceClass.id == class_id, RaceClass.race_id == race_id
+    ).first()
+    if not rc:
+        raise HTTPException(404, "Class not found")
+
+    entries = (
+        db.query(Entry)
+        .options(
+            joinedload(Entry.group),
+            joinedload(Entry.crew),
+            joinedload(Entry.scout),
+            joinedload(Entry.result),
+            joinedload(Entry.heat),
+        )
+        .filter(
+            Entry.race_id == race_id,
+            Entry.class_id == class_id,
+            Entry.status != "scratched",
+        )
+        .order_by(Entry.bib_number)
+        .all()
+    )
+
+    pending_count = sum(1 for e in entries if not e.result)
+    results_with_data = [e for e in entries if e.result]
+    already_finalised = bool(results_with_data) and all(e.result.is_final for e in results_with_data)
+
+    return templates.TemplateResponse(
+        "races/finalise_class.html",
+        {
+            **_base(request, db),
+            "race": race,
+            "race_class": rc,
+            "entries": entries,
+            "pending_count": pending_count,
+            "already_finalised": already_finalised,
+            "can_manage": _can_manage(user, race.event),
+            **get_flash(request),
+        },
+    )
+
+
+@router.post("/races/{race_id}/classes/{class_id}/finalise")
+async def finalise_class(race_id: int, class_id: int, request: Request, db: Session = Depends(get_db)):
+    """Lock all results for this class (set is_final=True)."""
+    user = get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/auth/login", status_code=302)
+
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments),
+    ).filter(Race.id == race_id).first()
+    if not race:
+        raise HTTPException(404)
+    if not _can_enter_results(user, race.event):
+        return RedirectResponse(
+            flash_url(f"/races/{race_id}/classes/{class_id}/finalise", "Access denied", "error"),
+            status_code=303,
+        )
+
+    form = await request.form()
+    if form.get("confirmed") != "yes":
+        return RedirectResponse(
+            flash_url(
+                f"/races/{race_id}/classes/{class_id}/finalise",
+                "Please tick the confirmation checkbox first",
+                "error",
+            ),
+            status_code=303,
+        )
+
+    entries = db.query(Entry).filter(
+        Entry.race_id == race_id,
+        Entry.class_id == class_id,
+        Entry.status != "scratched",
+    ).all()
+
+    locked = 0
+    for entry in entries:
+        if entry.result:
+            entry.result.is_final = True
+            locked += 1
+    db.commit()
+
+    return RedirectResponse(
+        flash_url(
+            f"/races/{race_id}/classes/{class_id}/finalise",
+            f"🔒 Results locked — {locked} result{'s' if locked != 1 else ''} finalised",
+        ),
+        status_code=303,
+    )

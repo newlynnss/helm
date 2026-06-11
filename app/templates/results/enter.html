@@ -28,7 +28,6 @@
               <th class="text-left px-4 py-2">Entry</th>
               <th class="text-left px-4 py-2 w-20">Place</th>
               <th class="text-left px-4 py-2 w-28">Time (m:ss)</th>
-              <th class="text-left px-4 py-2 w-20">Points</th>
               <th class="text-center px-2 py-2 w-12">DNF</th>
               <th class="text-center px-2 py-2 w-12">DNS</th>
               <th class="text-center px-2 py-2 w-12">DSQ</th>
@@ -54,11 +53,6 @@
                   value="{{ r.time_display if r and r.time_seconds else '' }}"
                   placeholder="1:23.45"
                   class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400">
-              </td>
-              <td class="px-4 py-2">
-                <input type="number" name="entry_{{ entry.id }}_points" step="0.1" min="0"
-                  value="{{ r.points if r and r.points else '' }}"
-                  class="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
               </td>
               <td class="px-2 py-2 text-center">
                 <input type="checkbox" name="entry_{{ entry.id }}_dnf" {% if r and r.dnf %}checked{% endif %}
@@ -98,7 +92,7 @@
               <div class="text-xs text-gray-400">{{ entry.group_name }}</div>
             </div>
           </div>
-          <div class="grid grid-cols-3 gap-2 mb-2">
+          <div class="grid grid-cols-2 gap-2 mb-2">
             <div>
               <label class="block text-xs text-gray-500 mb-1">Place</label>
               <input type="number" name="entry_{{ entry.id }}_place" min="1"
@@ -111,12 +105,6 @@
                 value="{{ r.time_display if r and r.time_seconds else '' }}"
                 placeholder="1:23.45"
                 class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-1 focus:ring-emerald-400">
-            </div>
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Points</label>
-              <input type="number" name="entry_{{ entry.id }}_points" step="0.1"
-                value="{{ r.points if r and r.points else '' }}"
-                class="w-full px-3 py-2 border border-gray-200 rounded-lg text-center text-sm focus:outline-none focus:ring-1 focus:ring-emerald-400">
             </div>
           </div>
           <div class="flex items-center gap-4 mb-2">

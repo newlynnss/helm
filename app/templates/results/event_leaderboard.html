@@ -23,80 +23,14 @@
     </div>
   </div>
 
-  {# Group leaderboard #}
-  {% if leaderboard %}
-  <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-6">
-    <div class="px-4 py-3 border-b border-gray-100 bg-amber-50">
-      <h2 class="font-semibold text-amber-800">🏆 Group Standings – All Races</h2>
+  {# Scoring placeholder #}
+  <div class="card p-6 mb-6 flex items-center gap-4 bg-slate-50">
+    <span class="text-3xl flex-shrink-0">🏆</span>
+    <div>
+      <div class="font-semibold text-slate-700">Overall standings coming soon</div>
+      <div class="text-sm text-slate-400 mt-0.5">A new scoring system is being set up. Individual race results are available below.</div>
     </div>
-    <table class="w-full">
-      <thead>
-        <tr class="text-xs text-gray-400 border-b border-gray-50 bg-gray-50">
-          <th class="text-center px-4 py-2 w-12">Pos</th>
-          <th class="text-left px-4 py-2">Group</th>
-          <th class="text-right px-4 py-2">Total Points</th>
-          <th class="text-right px-4 py-2 hidden sm:table-cell">Races</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-gray-50">
-        {% for g in leaderboard %}
-        <tr class="{% if loop.index <= 3 %}bg-amber-50/30 font-medium{% endif %}">
-          <td class="px-4 py-3 text-center">
-            {% if loop.index == 1 %}<span class="text-2xl">🥇</span>
-            {% elif loop.index == 2 %}<span class="text-2xl">🥈</span>
-            {% elif loop.index == 3 %}<span class="text-2xl">🥉</span>
-            {% else %}<span class="text-gray-500 font-semibold text-sm">{{ loop.index }}</span>{% endif %}
-          </td>
-          <td class="px-4 py-3 text-gray-800">{{ g.name }}</td>
-          <td class="px-4 py-3 text-right font-bold text-amber-700 text-lg">{{ g.points | round(1) }}</td>
-          <td class="px-4 py-3 text-right text-xs text-gray-400 hidden sm:table-cell">{{ g.races }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
   </div>
-  {% else %}
-  <div class="bg-white rounded-xl border border-dashed border-gray-200 p-10 text-center mb-6">
-    <div class="text-3xl mb-2">🏆</div>
-    <p class="text-gray-400 text-sm">No results recorded yet.</p>
-  </div>
-  {% endif %}
-
-  {# Crew leaderboard #}
-  {% if crew_leaderboard %}
-  <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-6">
-    <div class="px-4 py-3 border-b border-gray-100 bg-navy/5">
-      <h2 class="font-semibold text-navy text-sm">⛵ Crew Standings – All Races</h2>
-    </div>
-    <table class="w-full">
-      <thead>
-        <tr class="text-xs text-gray-400 border-b border-gray-50 bg-gray-50">
-          <th class="text-center px-4 py-2 w-12">Pos</th>
-          <th class="text-left px-4 py-2">Crew</th>
-          <th class="text-left px-4 py-2 hidden sm:table-cell">Group</th>
-          <th class="text-right px-4 py-2">Total Points</th>
-          <th class="text-right px-4 py-2 hidden sm:table-cell">Races</th>
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-gray-50">
-        {% for c in crew_leaderboard %}
-        <tr class="{% if loop.index <= 3 %}bg-navy/5 font-medium{% endif %}">
-          <td class="px-4 py-3 text-center">
-            {% if loop.index == 1 %}<span class="text-2xl">🥇</span>
-            {% elif loop.index == 2 %}<span class="text-2xl">🥈</span>
-            {% elif loop.index == 3 %}<span class="text-2xl">🥉</span>
-            {% else %}<span class="text-gray-500 font-semibold text-sm">{{ loop.index }}</span>{% endif %}
-          </td>
-          <td class="px-4 py-3 text-gray-800">{{ c.name }}</td>
-          <td class="px-4 py-3 text-gray-400 text-xs hidden sm:table-cell">{{ c.group }}</td>
-          <td class="px-4 py-3 text-right font-bold text-navy text-lg">{{ c.points | round(1) }}</td>
-          <td class="px-4 py-3 text-right text-xs text-gray-400 hidden sm:table-cell">{{ c.races }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
 
   {# Race-by-race breakdown #}
   <h2 class="text-sm font-semibold text-gray-600 uppercase tracking-wide mb-3">Race Results</h2>
@@ -124,6 +58,11 @@
         <span class="text-gray-300 text-sm">→</span>
       </div>
     </a>
+    {% empty %}
+    <div class="bg-white rounded-xl border border-dashed border-gray-200 p-10 text-center">
+      <div class="text-3xl mb-2">🏆</div>
+      <p class="text-gray-400 text-sm">No races yet.</p>
+    </div>
     {% endfor %}
   </div>
 </div>

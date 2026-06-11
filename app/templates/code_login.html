@@ -19,7 +19,7 @@
     <div class="text-center mb-8">
       <div class="text-6xl mb-3">🔑</div>
       <h1 class="text-3xl font-bold text-white tracking-wide">Helm</h1>
-      <p class="text-[#c8982a] text-sm mt-1">Event Manager / Race Marshal Login</p>
+      <p class="text-[#c8982a] text-sm mt-1">Group Leader / Event Manager / Race Marshal</p>
     </div>
 
     {% if msg %}
@@ -41,11 +41,12 @@
           <p class="text-xs text-slate-400 mt-1">Provided by the event organiser</p>
         </div>
         <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Your Access Code</label>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Your Code</label>
           <input name="access_code" type="text" required
                  value="{{ entered_code or '' }}"
                  placeholder="e.g. ABC-XYZ"
                  class="input uppercase" autocomplete="off" autocapitalize="characters">
+          <p class="text-xs text-slate-400 mt-1">Your personal access code or group code</p>
         </div>
         <button type="submit"
           class="w-full bg-[#0c1b33] hover:bg-[#0a1729] text-white font-semibold py-3.5 rounded-xl transition active:scale-95 text-sm">

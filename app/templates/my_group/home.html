@@ -46,164 +46,45 @@
   </div>
   {% endif %}
 
-  {# ── RACE ENTRIES ── #}
+  {# ── SCOUTS ── #}
   <div class="card overflow-hidden">
     <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-      <h2 class="font-semibold text-slate-800">Race Entries</h2>
-      {% if available_races %}
-      <button onclick="toggleSection('enter-race')" class="btn-primary text-sm py-2 px-4">+ Enter a Race</button>
-      {% endif %}
+      <h2 class="font-semibold text-slate-800">
+        Scouts
+        <span class="text-slate-400 font-normal text-sm">({{ group.scouts | length }}{% if active_loans_in %} + {{ active_loans_in | length }} on loan{% endif %})</span>
+      </h2>
+      <div class="flex gap-2">
+        <button onclick="toggleSection('bulk-add-scouts')"
+          class="text-sm bg-white border border-slate-200 hover:border-navy text-slate-600 px-3 py-1.5 rounded-xl transition font-medium">
+          📋 Bulk Add
+        </button>
+        <button onclick="toggleSection('add-scout')"
+          class="btn-primary text-sm py-1.5 px-3">+ Add One</button>
+      </div>
     </div>
 
-    {# Entry registration form #}
-    {% if available_races %}
-    <div id="enter-race" class="hidden bg-slate-50 border-b border-slate-100 p-5">
-      <h3 class="text-sm font-semibold text-slate-700 mb-4">Enter a Race or Activity</h3>
-      <form method="post" action="/my-group/enter" class="space-y-4" id="entry-form">
-        <div class="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1">Race / Activity *</label>
-            <select name="race_id" id="race-select" required class="input bg-white" onchange="updateClasses()">
-              <option value="">— select race —</option>
-              {% for rd in available_races %}
-              <option value="{{ rd.race.id }}">
-                {{ rd.race.name }}
-                {% if rd.race.slot %}· {{ rd.race.slot.short_label }}{% elif rd.race.race_date %} · {{ rd.race.race_date.strftime('%d %b') }}{% endif %}
-              </option>
-              {% endfor %}
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1">Class *</label>
-            <select name="class_id" id="class-select" required class="input bg-white">
-              <option value="">— pick race first —</option>
-            </select>
-          </div>
+    {# Bulk add panel — dynamic rows with name + DOB #}
+    <div id="bulk-add-scouts" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
+      <form method="post" action="/my-group/scouts/bulk-add" id="bulk-scout-form">
+        <div class="text-xs font-semibold text-slate-600 mb-3">Add multiple scouts — one row per person</div>
+        <div id="bulk-rows" class="space-y-2 mb-3">
+          {# Rows added by JS #}
         </div>
-
-        <div>
-          <label class="block text-xs font-medium text-slate-600 mb-2">Entry Type *</label>
-          <div class="flex flex-wrap gap-2">
-            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
-              <input type="radio" name="entry_type" value="individual" class="accent-navy" onchange="toggleEntryFields()">
-              👤 Individual Scout
-            </label>
-            {% if group.crews %}
-            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
-              <input type="radio" name="entry_type" value="crew" class="accent-navy" onchange="toggleEntryFields()">
-              🛶 Crew
-            </label>
-            {% endif %}
-            <label class="flex items-center gap-2 border rounded-xl px-3 py-2 cursor-pointer has-[:checked]:border-navy has-[:checked]:bg-navy/5 transition text-sm">
-              <input type="radio" name="entry_type" value="group" class="accent-navy" onchange="toggleEntryFields()">
-              ⛵ Whole Group
-            </label>
-          </div>
-        </div>
-
-        <div id="scout-field" class="hidden">
-          <label class="block text-xs font-medium text-slate-600 mb-1">Scout *</label>
-          <select name="scout_id" class="input bg-white">
-            <option value="">— select scout —</option>
-            {% for s in all_scouts_for_entry | sort(attribute='full_name') %}
-            <option value="{{ s.id }}">{{ s.full_name }}</option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div id="crew-field" class="hidden">
-          <label class="block text-xs font-medium text-slate-600 mb-1">Crew *</label>
-          <select name="crew_id" class="input bg-white">
-            <option value="">— select crew —</option>
-            {% for crew in group.crews | sort(attribute='name') %}
-            <option value="{{ crew.id }}">{{ crew.name }}
-              {% set members = crew.memberships | list %}
-              ({{ members | length }} member{{ 's' if members | length != 1 }})
-            </option>
-            {% endfor %}
-          </select>
-        </div>
-
-        <div class="flex gap-3">
-          <button type="submit" class="btn-primary text-sm py-2.5 px-6">Enter Race ✓</button>
-          <button type="button" onclick="toggleSection('enter-race')" class="text-sm py-2.5 px-4 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition">Cancel</button>
+        <button type="button" id="add-bulk-row"
+          class="text-sm text-navy border border-dashed border-navy/40 hover:border-navy px-4 py-1.5 rounded-xl transition w-full mb-3">
+          + Add Row
+        </button>
+        <div class="flex gap-2">
+          <button type="submit" class="btn-primary text-sm py-2 px-5">Add All →</button>
+          <button type="button" onclick="toggleSection('bulk-add-scouts')"
+            class="text-sm py-2 px-4 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition">Cancel</button>
         </div>
       </form>
     </div>
-    {% endif %}
 
-    {# Entries list #}
-    {% if entries %}
-    <div class="divide-y divide-slate-50">
-      {% for entry in entries | sort(attribute='race.sort_order') %}
-      {% set race = entry.race %}
-      {% set rc = entry.race_class %}
-      <div class="px-5 py-3 flex items-start justify-between gap-3">
-        <div class="flex items-start gap-3">
-          <span class="text-lg mt-0.5 flex-shrink-0">
-            {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
-          </span>
-          <div>
-            <div class="font-medium text-slate-800">{{ race.name }} — {{ rc.name }}</div>
-            <div class="text-xs text-slate-500 mt-0.5">
-              {{ entry.display_name }}
-              {% if entry.is_locked %}<span class="ml-1 text-amber-600 font-medium">🔒 Locked</span>{% endif %}
-            </div>
-            <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
-              {# Show slot or date/time #}
-              {% if rc.slot %}
-                <span>📅 {{ rc.slot.label }}</span>
-              {% elif race.slot %}
-                <span>📅 {{ race.slot.label }}</span>
-              {% elif race.race_date %}
-                <span>📆 {{ race.race_date.strftime('%d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</span>
-              {% endif %}
-              {% if race.effective_location %}
-                <span>📍 {{ race.effective_location }}</span>
-              {% endif %}
-              <span class="px-1.5 py-0.5 rounded
-                {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
-                {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
-                {% else %}bg-amber-100 text-amber-700{% endif %}">
-                {{ race.status }}
-              </span>
-            </div>
-            {% if entry.result %}
-            <div class="text-xs mt-1 font-semibold
-              {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
-              {% else %}text-emerald-600{% endif %}">
-              Result: {{ entry.result.status_label }}
-              {% if entry.result.time_seconds %}· {{ entry.result.time_display }}{% endif %}
-            </div>
-            {% endif %}
-          </div>
-        </div>
-        {% if not entry.is_locked and race.status == 'scheduled' %}
-        <form method="post" action="/my-group/entries/{{ entry.id }}/withdraw"
-              data-confirm="Withdraw from {{ race.name }} — {{ rc.name }}?">
-          <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1 whitespace-nowrap">Withdraw</button>
-        </form>
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="px-5 py-8 text-center text-slate-400 text-sm">
-      No race entries yet.
-      {% if available_races %}Click <strong>+ Enter a Race</strong> above to register.{% endif %}
-    </div>
-    {% endif %}
-  </div>
-
-  {# ── SCOUTS ── #}
-  <div class="card">
-    <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-      <h2 class="font-semibold text-slate-800">Scouts</h2>
-      <button onclick="toggleSection('add-scout')" class="btn-primary text-sm py-2 px-4">+ Add Scout</button>
-    </div>
-
+    {# Single add panel #}
     <div id="add-scout" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
-      <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/add" class="flex flex-wrap gap-3 items-end">
+      <form method="post" action="/my-group/scouts/add" class="flex flex-wrap gap-3 items-end">
         <div class="flex-1 min-w-40">
           <label class="block text-xs font-medium text-slate-600 mb-1">Full Name *</label>
           <input name="full_name" type="text" required placeholder="Jane Smith" class="input">
@@ -216,6 +97,7 @@
       </form>
     </div>
 
+    {# Scout list #}
     <div class="divide-y divide-slate-50">
       {% for s in group.scouts | sort(attribute='full_name') %}
       {% set st = scout_statuses.get(s.id, ('ashore', none, none)) %}
@@ -264,69 +146,243 @@
       {% endfor %}
 
       {% if not group.scouts and not active_loans_in %}
-      <div class="px-5 py-8 text-center text-slate-400 text-sm">No scouts yet. Add your crew members above.</div>
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">No scouts yet — use <strong>Bulk Add</strong> to add your team.</div>
       {% endif %}
     </div>
   </div>
 
   {# ── CREWS ── #}
   {% set all_assignable = group.scouts + loaned_in_scouts %}
-  <div class="card">
+  <div class="card overflow-hidden">
     <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-      <h2 class="font-semibold text-slate-800">Crews</h2>
-      <button onclick="toggleSection('add-crew')" class="btn-primary text-sm py-2 px-4">+ Add Crew</button>
+      <h2 class="font-semibold text-slate-800">Crews <span class="text-slate-400 font-normal text-sm">({{ group.crews | length }})</span></h2>
+      <button onclick="toggleSection('add-crew')" class="btn-primary text-sm py-2 px-4">+ New Crew</button>
     </div>
 
     <div id="add-crew" class="hidden px-5 py-4 bg-slate-50 border-b border-slate-100">
-      <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/add" class="flex gap-3 items-end">
+      <form method="post" action="/my-group/crews/add" class="flex gap-3 items-end">
         <div class="flex-1">
           <label class="block text-xs font-medium text-slate-600 mb-1">Crew Name *</label>
           <input name="name" type="text" required placeholder="e.g. Blue Watch" class="input">
         </div>
-        <button type="submit" class="btn-primary text-sm py-2 px-4">Add</button>
+        <button type="submit" class="btn-primary text-sm py-2 px-4">Create</button>
       </form>
     </div>
 
     {% if group.crews %}
     <div class="divide-y divide-slate-50">
       {% for crew in group.crews | sort(attribute='name') %}
+      {% set member_ids = crew.memberships | map(attribute='scout_id') | list %}
+      {% set skipper_m = crew.memberships | selectattr('is_skipper') | list | first | default(none) %}
       <div class="px-5 py-4">
         <div class="flex items-center justify-between mb-2">
           <div class="font-semibold text-slate-700">🛶 {{ crew.name }}</div>
-          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
-                data-confirm="Delete crew {{ crew.name }}?">
-            <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1">Delete</button>
-          </form>
-        </div>
-        <div class="flex flex-wrap gap-2 mb-2">
-          {% for m in crew.memberships %}
-          <span class="inline-flex items-center gap-1 bg-slate-100 text-slate-700 text-xs px-2.5 py-1 rounded-full">
-            {% if m.is_skipper %}⭐{% endif %}{{ m.scout.full_name }}
-            <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/{{ m.id }}/remove" class="inline">
-              <button type="submit" class="text-slate-400 hover:text-red-500 ml-1 leading-none">×</button>
+          <div class="flex items-center gap-2">
+            {% if all_assignable %}
+            <button onclick="toggleSection('edit-crew-{{ crew.id }}')"
+              class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-xl transition font-medium">
+              ✏️ Members
+            </button>
+            {% endif %}
+            <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/delete"
+                  data-confirm="Delete crew {{ crew.name }}?">
+              <button type="submit" class="text-xs text-red-400 hover:text-red-600 px-2 py-1">Delete</button>
             </form>
+          </div>
+        </div>
+
+        {# Current members display #}
+        {% if crew.memberships %}
+        <div class="flex flex-wrap gap-1.5">
+          {% for m in crew.memberships | sort(attribute='scout.full_name') %}
+          <span class="bg-slate-100 text-slate-700 text-xs px-2.5 py-1 rounded-full">
+            {% if m.is_skipper %}⭐ {% endif %}{{ m.scout.full_name }}
           </span>
           {% endfor %}
         </div>
+        {% else %}
+        <p class="text-xs text-slate-400 italic">No members yet — click ✏️ Members to assign scouts.</p>
+        {% endif %}
+
+        {# Edit members panel — checkbox checklist #}
         {% if all_assignable %}
-        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/crews/{{ crew.id }}/members/add" class="flex gap-2 items-center mt-2">
-          <select name="scout_id" class="input py-1.5 text-sm flex-1">
-            <option value="">Add scout…</option>
-            {% for s in all_assignable | sort(attribute='full_name') %}
-            <option value="{{ s.id }}">{{ s.full_name }}{% if s in loaned_in_scouts %} (loan){% endif %}</option>
+        <div id="edit-crew-{{ crew.id }}" class="hidden mt-4 bg-slate-50 rounded-xl p-4 border border-slate-200">
+          <form method="post" action="/my-group/crews/{{ crew.id }}/members/set">
+            <p class="text-xs font-semibold text-slate-600 mb-3">Tick everyone in this crew:</p>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
+              {% for s in all_assignable | sort(attribute='full_name') %}
+              <label class="flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition select-none
+                            {% if s.id in member_ids %}bg-white border-navy/30 text-navy{% else %}border-slate-200 text-slate-600 hover:bg-white{% endif %}">
+                <input type="checkbox" name="scout_ids" value="{{ s.id }}"
+                  {% if s.id in member_ids %}checked{% endif %}
+                  class="accent-navy flex-shrink-0">
+                <span class="text-sm leading-tight truncate">{{ s.full_name }}{% if s in loaned_in_scouts %} <span class="text-blue-400">(loan)</span>{% endif %}</span>
+              </label>
+              {% endfor %}
+            </div>
+            <div class="mb-4">
+              <label class="block text-xs font-semibold text-slate-600 mb-2">⭐ Skipper</label>
+              <select name="skipper_id" class="input text-sm py-2 bg-white">
+                <option value="">— none —</option>
+                {% for s in all_assignable | sort(attribute='full_name') %}
+                <option value="{{ s.id }}" {% if skipper_m and skipper_m.scout_id == s.id %}selected{% endif %}>
+                  {{ s.full_name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="flex gap-2">
+              <button type="submit" class="btn-primary text-sm py-2 px-5">💾 Save</button>
+              <button type="button" onclick="toggleSection('edit-crew-{{ crew.id }}')"
+                class="text-sm py-2 px-4 bg-slate-200 text-slate-600 rounded-xl hover:bg-slate-300 transition">Cancel</button>
+            </div>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">No crews yet — create one above, then assign scouts to it.</div>
+    {% endif %}
+  </div>
+
+  {# ── RACE ENTRIES ── #}
+  <div class="card overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-100">
+      <h2 class="font-semibold text-slate-800">Race Entries <span class="text-slate-400 font-normal text-sm">({{ entries | length }})</span></h2>
+    </div>
+
+    {# ── Available to enter — checkbox per name per class ── #}
+    {% if available_races %}
+    <div class="border-b border-slate-200">
+      <div class="px-5 py-2.5 bg-emerald-50 border-b border-emerald-100">
+        <span class="text-xs font-semibold text-emerald-700 uppercase tracking-wide">Available to enter</span>
+        <span class="text-xs text-emerald-600 ml-2">Tick names then click Enter Selected</span>
+      </div>
+      {% for rd in available_races %}
+      {% for cd in rd.classes %}
+      {# Compute which entries already exist for this class #}
+      {% set class_entries = entries | selectattr('class_id', 'equalto', cd.class.id) | list %}
+      {% set entered_scout_ids = class_entries | selectattr('entry_type', 'equalto', 'individual') | map(attribute='scout_id') | select | list %}
+      {% set entered_crew_ids = class_entries | selectattr('entry_type', 'equalto', 'crew') | map(attribute='crew_id') | select | list %}
+      {% set has_group_entry = class_entries | selectattr('entry_type', 'equalto', 'group') | list | length > 0 %}
+      <div class="px-5 py-4 border-b border-slate-50 last:border-0">
+        <div class="flex items-center flex-wrap gap-x-2 gap-y-1 mb-3">
+          <span class="font-medium text-slate-700 text-sm">
+            {% if rd.race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+            {{ rd.race.name }}
+          </span>
+          <span class="text-slate-300 text-xs">→</span>
+          <span class="text-sm font-semibold text-slate-700">{{ cd.class.name }}</span>
+          <span class="ml-auto text-xs text-slate-400">
+            {% if rd.race.slot %}{{ rd.race.slot.short_label }}
+            {% elif rd.race.race_date %}{{ rd.race.race_date.strftime('%d %b') }}{% if rd.race.race_time %} {{ rd.race.race_time }}{% endif %}
+            {% endif %}
+          </span>
+        </div>
+        <form method="post" action="/my-group/enter-bulk">
+          <input type="hidden" name="race_id" value="{{ rd.race.id }}">
+          <input type="hidden" name="class_id" value="{{ cd.class.id }}">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-3">
+            {# Whole Group option #}
+            <label class="flex items-center gap-2.5 px-3 py-2 rounded-xl border cursor-pointer transition select-none
+              {% if has_group_entry %}bg-emerald-50 border-emerald-200 cursor-default{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+              <input type="checkbox" name="entry" value="group"
+                {% if has_group_entry %}checked disabled{% endif %}
+                class="accent-navy w-4 h-4 flex-shrink-0">
+              <span class="text-sm text-slate-700 flex-1">⛵ Whole Group</span>
+              {% if has_group_entry %}<span class="text-xs text-emerald-600 font-medium">✓</span>{% endif %}
+            </label>
+            {# Individual scouts #}
+            {% for s in all_scouts_for_entry | sort(attribute='full_name') %}
+            {% set already = s.id in entered_scout_ids %}
+            <label class="flex items-center gap-2.5 px-3 py-2 rounded-xl border cursor-pointer transition select-none
+              {% if already %}bg-emerald-50 border-emerald-200 cursor-default{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+              <input type="checkbox" name="entry" value="individual:{{ s.id }}"
+                {% if already %}checked disabled{% endif %}
+                class="accent-navy w-4 h-4 flex-shrink-0">
+              <span class="text-sm text-slate-700 flex-1">👤 {{ s.full_name }}</span>
+              {% if already %}<span class="text-xs text-emerald-600 font-medium">✓</span>{% endif %}
+            </label>
             {% endfor %}
-          </select>
-          <label class="flex items-center gap-1 text-xs text-slate-600 whitespace-nowrap">
-            <input type="checkbox" name="is_skipper" value="1"> Skipper
-          </label>
-          <button type="submit" class="btn-primary text-sm py-1.5 px-3">Add</button>
+            {# Crews #}
+            {% for crew in group.crews | sort(attribute='name') %}
+            {% set already = crew.id in entered_crew_ids %}
+            <label class="flex items-center gap-2.5 px-3 py-2 rounded-xl border cursor-pointer transition select-none
+              {% if already %}bg-emerald-50 border-emerald-200 cursor-default{% else %}border-slate-200 hover:bg-slate-50{% endif %}">
+              <input type="checkbox" name="entry" value="crew:{{ crew.id }}"
+                {% if already %}checked disabled{% endif %}
+                class="accent-navy w-4 h-4 flex-shrink-0">
+              <span class="text-sm text-slate-700 flex-1">🛶 {{ crew.name }}</span>
+              {% if already %}<span class="text-xs text-emerald-600 font-medium">✓</span>{% endif %}
+            </label>
+            {% endfor %}
+          </div>
+          <button type="submit"
+            class="text-sm bg-navy text-white font-medium px-4 py-2 rounded-xl hover:opacity-90 transition">
+            Enter Selected →
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {# Current entries list #}
+    {% if entries %}
+    <div class="divide-y divide-slate-50">
+      {% for entry in entries | sort(attribute='race.sort_order') %}
+      {% set race = entry.race %}
+      {% set rc = entry.race_class %}
+      <div class="px-5 py-3 flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="text-lg mt-0.5 flex-shrink-0">
+            {% if race.activity_type == 'race' %}🚣{% else %}🏕️{% endif %}
+          </span>
+          <div>
+            <div class="font-medium text-slate-800">{{ race.name }} — {{ rc.name }}</div>
+            <div class="text-xs text-slate-500 mt-0.5">
+              {{ entry.display_name }}
+              {% if entry.is_locked %}<span class="ml-1 text-amber-600 font-medium">🔒 Locked</span>{% endif %}
+            </div>
+            <div class="text-xs text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+              {% if rc.slot %}<span>📅 {{ rc.slot.label }}</span>
+              {% elif race.slot %}<span>📅 {{ race.slot.label }}</span>
+              {% elif race.race_date %}<span>📆 {{ race.race_date.strftime('%d %b') }}{% if race.race_time %} at {{ race.race_time }}{% endif %}</span>
+              {% endif %}
+              {% if race.effective_location %}<span>📍 {{ race.effective_location }}</span>{% endif %}
+              <span class="px-1.5 py-0.5 rounded
+                {% if race.status == 'active' %}bg-emerald-100 text-emerald-700
+                {% elif race.status == 'completed' %}bg-slate-100 text-slate-500
+                {% else %}bg-amber-100 text-amber-700{% endif %}">
+                {{ race.status }}
+              </span>
+            </div>
+            {% if entry.result %}
+            <div class="text-xs mt-1 font-semibold
+              {% if entry.result.dnf or entry.result.dns or entry.result.dsq %}text-red-500
+              {% else %}text-emerald-600{% endif %}">
+              Result: {{ entry.result.status_label }}
+              {% if entry.result.time_seconds %}· {{ entry.result.time_display }}{% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+        {% if not entry.is_locked and race.status == 'scheduled' %}
+        <form method="post" action="/my-group/entries/{{ entry.id }}/withdraw"
+              data-confirm="Withdraw from {{ race.name }} — {{ rc.name }}?">
+          <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1 whitespace-nowrap">Withdraw</button>
         </form>
         {% endif %}
       </div>
       {% endfor %}
     </div>
     {% else %}
-    <div class="px-5 py-8 text-center text-slate-400 text-sm">No crews yet. Add a crew above then assign scouts to it.</div>
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">
+      No entries yet.{% if available_races %} Tick names above to register.{% endif %}
+    </div>
     {% endif %}
   </div>
 
@@ -339,34 +395,54 @@ function toggleSection(id) {
   if (el) el.classList.toggle('hidden');
 }
 
-// Race class data for dynamic class dropdown
-const raceData = {};
-{% for rd in available_races %}
-raceData[{{ rd.race.id }}] = [
-  {% for cd in rd.classes %}
-  {id: {{ cd.class.id }}, name: {{ cd.class.name | tojson }}, already: {{ 'true' if cd.already_entered else 'false' }}},
-  {% endfor %}
-];
-{% endfor %}
+// ── Dynamic bulk-add rows ─────────────────────────────────────────────────────
+(function() {
+  let rowCount = 0;
 
-function updateClasses() {
-  const raceId = document.getElementById('race-select').value;
-  const sel = document.getElementById('class-select');
-  sel.innerHTML = '<option value="">— select class —</option>';
-  if (raceId && raceData[raceId]) {
-    raceData[raceId].forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = c.name + (c.already ? ' ✓ (already entered)' : '');
-      sel.appendChild(opt);
-    });
+  function makeRow() {
+    const idx = rowCount++;
+    const div = document.createElement('div');
+    div.className = 'flex gap-2 items-center';
+    div.innerHTML = `
+      <input type="text" name="name" placeholder="Full name *" required
+        class="input flex-1 text-sm py-2 min-w-0">
+      <input type="date" name="dob"
+        class="input text-sm py-2 w-36 flex-shrink-0">
+      <button type="button" onclick="this.closest('div').remove()"
+        class="text-slate-300 hover:text-red-500 text-xl leading-none flex-shrink-0 px-1" title="Remove">×</button>
+    `;
+    return div;
   }
-}
 
-function toggleEntryFields() {
-  const type = document.querySelector('input[name="entry_type"]:checked')?.value;
-  document.getElementById('scout-field').classList.toggle('hidden', type !== 'individual');
-  document.getElementById('crew-field').classList.toggle('hidden', type !== 'crew');
-}
+  document.getElementById('add-bulk-row').addEventListener('click', function() {
+    document.getElementById('bulk-rows').appendChild(makeRow());
+  });
+
+  // Seed with 3 rows when the panel opens
+  const bulkPanel = document.getElementById('bulk-add-scouts');
+  const observer = new MutationObserver(function(mutations) {
+    mutations.forEach(function(m) {
+      if (m.type === 'attributes' && m.attributeName === 'class') {
+        const rows = document.getElementById('bulk-rows');
+        if (!bulkPanel.classList.contains('hidden') && rows.children.length === 0) {
+          rows.appendChild(makeRow());
+          rows.appendChild(makeRow());
+          rows.appendChild(makeRow());
+        }
+      }
+    });
+  });
+  observer.observe(bulkPanel, { attributes: true });
+
+  // Validate at least one row has a name before submitting
+  document.getElementById('bulk-scout-form').addEventListener('submit', function(e) {
+    const names = [...document.querySelectorAll('#bulk-rows input[name="name"]')];
+    const hasName = names.some(i => i.value.trim());
+    if (!names.length || !hasName) {
+      e.preventDefault();
+      alert('Please add at least one name before submitting.');
+    }
+  });
+})();
 </script>
 {% endblock %}
