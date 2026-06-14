@@ -280,24 +280,32 @@ def add_heat(
     name: str = Form(""),
     heat_time: str = Form(""),
     location: str = Form(""),
+    round_type: str = Form("heat"),
     db: Session = Depends(get_db),
 ):
+    _ROUND_LABELS = {
+        "heat": "Heat", "quarter_final": "Quarter-Final",
+        "semi_final": "Semi-Final", "final": "Final",
+    }
+    rt = round_type if round_type in _ROUND_LABELS else "heat"
     user = get_current_user(request, db)
     race = db.query(Race).options(joinedload(Race.event).joinedload(Event.assignments)).filter(Race.id == race_id).first()
     if not race or not _can_enter_results(user, race.event):
         return RedirectResponse(f"/races/{race_id}", status_code=302)
-    count = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id).count()
+    count = db.query(Heat).filter(Heat.race_id == race_id, Heat.class_id == class_id, Heat.round_type == rt).count()
+    default_name = f"{_ROUND_LABELS[rt]} {count + 1}" if count else _ROUND_LABELS[rt]
     db.add(Heat(
         race_id=race_id,
         class_id=class_id,
         heat_number=count + 1,
-        name=name.strip() or f"Heat {count + 1}",
+        round_type=rt,
+        name=name.strip() or default_name,
         heat_time=heat_time.strip() or None,
         location=location.strip() or None,
     ))
     db.commit()
     return RedirectResponse(
-        flash_url(f"/races/{race_id}/classes/{class_id}/run", "Heat added ✓"), status_code=303
+        flash_url(f"/races/{race_id}/classes/{class_id}/manage", f"{_ROUND_LABELS[rt]} added ✓"), status_code=303
     )
 
 

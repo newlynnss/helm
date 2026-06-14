@@ -231,6 +231,7 @@ def add_scout_mygroup(
     request: Request,
     full_name: str = Form(...),
     date_of_birth: str = Form(""),
+    bib_number: str = Form(""),
     db: Session = Depends(get_db),
 ):
     from datetime import date
@@ -238,7 +239,7 @@ def add_scout_mygroup(
     if not current_group:
         return RedirectResponse("/auth/join", status_code=302)
     dob = date.fromisoformat(date_of_birth) if date_of_birth.strip() else None
-    db.add(Scout(full_name=full_name.strip(), date_of_birth=dob, group_id=current_group.id))
+    db.add(Scout(full_name=full_name.strip(), date_of_birth=dob, group_id=current_group.id, bib_number=bib_number.strip() or None))
     db.commit()
     return RedirectResponse(flash_url("/my-group", f"{full_name.strip()} added"), status_code=303)
 

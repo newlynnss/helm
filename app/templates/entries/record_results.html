@@ -17,6 +17,20 @@
     </a>
   </div>
 
+  {# ── Multi-marshal live update banner ── #}
+  <div id="collab-banner" class="hidden mb-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
+    <span class="text-xl flex-shrink-0">⚠️</span>
+    <div class="flex-1 text-sm text-amber-800">
+      <strong>Results updated by another marshal.</strong> Reload to see the latest before saving.
+    </div>
+    <button onclick="location.reload()"
+      class="flex-shrink-0 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition">
+      Reload
+    </button>
+    <button onclick="document.getElementById('collab-banner').classList.add('hidden')"
+      class="text-amber-400 hover:text-amber-600 text-xl leading-none flex-shrink-0">×</button>
+  </div>
+
   {# ── Race control bar ── #}
   <div class="card p-4 mb-5 flex flex-wrap items-center gap-3">
     <div class="flex items-center gap-3 flex-1">
@@ -93,7 +107,7 @@
         <table class="w-full text-sm">
           <thead>
             <tr class="text-xs text-slate-400 bg-slate-50 border-b border-slate-100">
-              <th class="text-left px-3 py-2.5 w-16">Bib</th>
+              <th class="text-center px-2 py-2.5 w-16">Bib</th>
               <th class="text-left px-3 py-2.5">Name / Entry</th>
               {% if heats %}<th class="text-center px-2 py-2.5 w-24">Heat</th>{% endif %}
               <th class="text-center px-2 py-2.5 w-20">
@@ -117,8 +131,12 @@
             <tr class="{% if scratched %}opacity-30 bg-slate-50
               {% elif r and (r.place or r.dnf or r.dns or r.dsq) %}bg-emerald-50/30
               {% else %}hover:bg-slate-50/50{% endif %} transition">
-              <td class="px-3 py-2.5 font-mono font-bold text-slate-500 text-sm">
-                {{ entry.bib_number or '—' }}
+              <td class="px-2 py-2.5 text-center">
+                {% if entry.bib_number %}
+                <span class="inline-block font-mono font-black text-navy text-xl leading-none bg-brass/10 border border-brass/30 rounded-lg px-2 py-0.5 min-w-[2.5rem]">{{ entry.bib_number }}</span>
+                {% else %}
+                <span class="text-slate-200 text-lg">—</span>
+                {% endif %}
               </td>
               <td class="px-3 py-2.5">
                 <div class="font-medium text-slate-800 leading-tight">{{ entry.display_name }}</div>
@@ -186,8 +204,12 @@
         {% set r = entry.result %}
         {% set scratched = entry.status == 'scratched' %}
         <div class="p-4 {% if scratched %}opacity-30{% elif r and (r.place or r.dnf or r.dns or r.dsq) %}bg-emerald-50/30{% endif %}">
-          <div class="flex items-center gap-2 mb-3">
-            <span class="font-mono font-bold text-slate-400 w-10">{{ entry.bib_number or '—' }}</span>
+          <div class="flex items-center gap-3 mb-3">
+            {% if entry.bib_number %}
+            <span class="font-mono font-black text-navy text-2xl leading-none bg-brass/10 border border-brass/30 rounded-xl px-2.5 py-1 flex-shrink-0 min-w-[3rem] text-center">{{ entry.bib_number }}</span>
+            {% else %}
+            <span class="w-10 flex-shrink-0"></span>
+            {% endif %}
             <div class="flex-1">
               <div class="font-semibold text-slate-800">{{ entry.display_name }}</div>
               <div class="text-xs text-slate-400">{{ entry.group_name }}</div>
@@ -274,4 +296,21 @@
   {% endif %}
 
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function() {
+  const CLASS_ID = {{ race_class.id }};
+  const es = new EventSource('/sse');
+  es.addEventListener('results_updated', function(e) {
+    try {
+      const d = JSON.parse(e.data);
+      if (d.class_id === CLASS_ID) {
+        document.getElementById('collab-banner').classList.remove('hidden');
+      }
+    } catch(_) {}
+  });
+  es.onerror = function() { es.close(); };
+})();
+</script>
 {% endblock %}

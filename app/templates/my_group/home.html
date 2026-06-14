@@ -93,6 +93,10 @@
           <label class="block text-xs font-medium text-slate-600 mb-1">Date of Birth</label>
           <input name="date_of_birth" type="date" class="input">
         </div>
+        <div class="w-28">
+          <label class="block text-xs font-medium text-slate-600 mb-1">Bib #</label>
+          <input name="bib_number" type="text" placeholder="optional" class="input font-mono">
+        </div>
         <button type="submit" class="btn-primary text-sm py-2 px-4">Add</button>
       </form>
     </div>
@@ -108,7 +112,9 @@
             {% if loaned_out %}🔗{% elif st[0] == 'out' %}🟠{% elif st[0] == 'next' %}⏳{% else %}⚓{% endif %}
           </span>
           <div>
-            <div class="font-medium text-slate-800">{{ s.full_name }}</div>
+            <div class="font-medium text-slate-800">{{ s.full_name }}
+              {% if s.bib_number %}<span class="ml-1.5 font-mono font-bold text-navy text-sm">#{{ s.bib_number }}</span>{% endif %}
+            </div>
             {% if loaned_out %}
             <div class="text-xs text-amber-600">On loan to {{ loaned_out[0].to_group.name }}</div>
             {% elif st[0] == 'out' and st[1] %}
@@ -121,13 +127,37 @@
             {% if s.date_of_birth %}<div class="text-xs text-slate-300">{{ s.date_of_birth.strftime('%d %b %Y') }}</div>{% endif %}
           </div>
         </div>
-        {% if not loaned_out %}
-        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/delete"
-              data-confirm="Remove {{ s.full_name }}?">
-          <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1">Remove</button>
-        </form>
-        {% endif %}
+        <div class="flex gap-1 flex-shrink-0">
+          {% if not loaned_out %}
+          <button onclick="toggleSection('edit-scout-{{ s.id }}')"
+            class="text-xs text-slate-400 hover:text-navy px-1.5 py-1 rounded transition">✏️</button>
+          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/delete"
+                data-confirm="Remove {{ s.full_name }}?">
+            <button type="submit" class="text-xs text-red-400 hover:text-red-600 transition px-2 py-1">✕</button>
+          </form>
+          {% endif %}
+        </div>
       </div>
+      {% if not loaned_out %}
+      <div id="edit-scout-{{ s.id }}" class="hidden px-5 py-3 bg-slate-50 border-t border-slate-100">
+        <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/edit"
+              class="flex flex-wrap gap-2 items-end">
+          <div class="flex-1 min-w-36">
+            <label class="block text-xs text-slate-500 mb-1">Name</label>
+            <input type="text" name="full_name" value="{{ s.full_name }}" required class="input text-sm py-1.5">
+          </div>
+          <div class="flex-1 min-w-32">
+            <label class="block text-xs text-slate-500 mb-1">Date of Birth</label>
+            <input type="date" name="date_of_birth" value="{{ s.date_of_birth.isoformat() if s.date_of_birth else '' }}" class="input text-sm py-1.5">
+          </div>
+          <div class="w-24">
+            <label class="block text-xs text-slate-500 mb-1">Bib #</label>
+            <input type="text" name="bib_number" value="{{ s.bib_number or '' }}" placeholder="—" class="input text-sm py-1.5 font-mono">
+          </div>
+          <button type="submit" class="btn-primary text-sm py-1.5 px-4">Save</button>
+        </form>
+      </div>
+      {% endif %}
       {% endfor %}
 
       {% for loan in active_loans_in %}

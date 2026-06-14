@@ -199,6 +199,7 @@ def edit_event(
     status: str = Form(...),
     event_code: str = Form(""),
     group_self_registration_enabled: str = Form(""),
+    allow_custom_group_codes: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -227,6 +228,7 @@ def edit_event(
     event.status = status
     event.event_code = code
     event.group_self_registration_enabled = bool(group_self_registration_enabled)
+    event.allow_custom_group_codes = bool(allow_custom_group_codes)
     db.commit()
     return RedirectResponse(flash_url(f"/events/{event_id}", "Event updated"), status_code=303)
 

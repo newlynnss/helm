@@ -73,6 +73,8 @@ def _migrate_schema():
 
         # events — new columns
         ec = _cols("events")
+        if "group_self_registration_enabled" not in ec:
+            conn.execute(text("ALTER TABLE events ADD COLUMN group_self_registration_enabled BOOLEAN DEFAULT 0"))
         if "structure_enabled" not in ec:
             conn.execute(text("ALTER TABLE events ADD COLUMN structure_enabled BOOLEAN DEFAULT 0"))
         if "event_code" not in ec and "registration_code" in ec:
@@ -103,8 +105,18 @@ def _migrate_schema():
         if "is_final" not in res:
             conn.execute(text("ALTER TABLE results ADD COLUMN is_final BOOLEAN DEFAULT 0"))
 
-        # groups
+        # groups — event_id was added when groups became event-scoped
         gc = _cols("groups")
+        if "event_id" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN event_id INTEGER REFERENCES events(id)"))
+        if "district" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN district VARCHAR(100)"))
+        if "region" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN region VARCHAR(100)"))
+        if "contact_name" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN contact_name VARCHAR(100)"))
+        if "contact_email" not in gc:
+            conn.execute(text("ALTER TABLE groups ADD COLUMN contact_email VARCHAR(100)"))
         if "group_access_code" not in gc:
             conn.execute(text("ALTER TABLE groups ADD COLUMN group_access_code VARCHAR(20)"))
 
@@ -116,26 +128,40 @@ def _migrate_schema():
         elif "scout_id" not in cm:
             conn.execute(text("ALTER TABLE crew_memberships ADD COLUMN scout_id INTEGER REFERENCES scouts(id)"))
 
-        # heats — new scheduling columns
+        # heats — new scheduling columns + round type
         hc = _cols("heats")
         if "heat_time" not in hc:
             conn.execute(text("ALTER TABLE heats ADD COLUMN heat_time VARCHAR(10)"))
         if "location" not in hc:
             conn.execute(text("ALTER TABLE heats ADD COLUMN location VARCHAR(200)"))
+        if "round_type" not in hc:
+            conn.execute(text("ALTER TABLE heats ADD COLUMN round_type VARCHAR(20) DEFAULT 'heat'"))
 
         # users — self-registration may need no extra columns, but ensure is_active exists
         uc = _cols("users")
         if "is_active" not in uc:
             conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1"))
 
+        # scouts — event-level bib numbers
+        sc = _cols("scouts")
+        if "bib_number" not in sc:
+            conn.execute(text("ALTER TABLE scouts ADD COLUMN bib_number VARCHAR(20)"))
+
+        # events — allow groups to choose their own access code
+        evc = _cols("events")
+        if "allow_custom_group_codes" not in evc:
+            conn.execute(text("ALTER TABLE events ADD COLUMN allow_custom_group_codes BOOLEAN DEFAULT 0"))
+
         conn.commit()
 
 
 def _ensure_admin():
+    import os
     db = SessionLocal()
     try:
         if db.query(User).count() == 0:
-            pw = secrets.token_urlsafe(12)
+            prod = os.environ.get("ENVIRONMENT", "").lower() == "prod"
+            pw = secrets.token_urlsafe(12) if prod else "admin"
             db.add(User(
                 username="admin",
                 email="admin@helm.local",
@@ -148,7 +174,8 @@ def _ensure_admin():
             logger.info("HELM — INITIAL ADMIN CREATED")
             logger.info(f"  Username: admin")
             logger.info(f"  Password: {pw}")
-            logger.info("Change this password after first login!")
+            if prod:
+                logger.info("Change this password after first login!")
             logger.info("=" * 60)
     finally:
         db.close()

@@ -58,7 +58,7 @@
     </a>
     <a href="/events/{{ event.id }}/structure"
       class="text-sm card px-4 py-2.5 text-slate-700 hover:border-navy/30 transition font-medium">
-      📅 Structure{% if event.structure_enabled %} <span class="text-emerald-500 text-xs">●</span>{% endif %}
+      📅 Event Schedule{% if event.structure_enabled %} <span class="text-emerald-500 text-xs">●</span>{% endif %}
     </a>
     <a href="/events/{{ event.id }}/results/export/csv"
       class="text-sm card px-4 py-2.5 text-slate-500 hover:border-navy/30 transition font-medium">
@@ -228,6 +228,10 @@
             class="block text-center text-xs text-slate-500 border border-slate-200 rounded-xl py-2 hover:bg-slate-50 transition">
             🌐 Public Event Page ↗
           </a>
+          <button onclick="showQR()"
+            class="w-full text-center text-xs text-navy border border-navy/20 rounded-xl py-2 hover:bg-navy/5 transition">
+            📷 QR Codes
+          </button>
           {% endif %}
         </div>
       </div>
@@ -263,3 +267,55 @@
   </div>
 </div>
 {% endblock %}
+{% if event.event_code and can_manage %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+<script>
+const BASE_URL = '{{ request.url.scheme }}://{{ request.url.netloc }}';
+const QR_PAGES = [
+  { label: '🌐 Public Event Page', url: BASE_URL + '/event/{{ event.event_code }}' },
+  {% if event.group_self_registration_enabled %}
+  { label: '⛵ Group Registration', url: BASE_URL + '/auth/join/{{ event.event_code }}' },
+  {% endif %}
+];
+let qrIdx = 0;
+function showQR() { document.getElementById('qr-modal').classList.remove('hidden'); renderQR(0); }
+function hideQR() { document.getElementById('qr-modal').classList.add('hidden'); }
+function renderQR(idx) {
+  qrIdx = Math.max(0, Math.min(idx, QR_PAGES.length - 1));
+  const page = QR_PAGES[qrIdx];
+  document.getElementById('qr-label').textContent = page.label;
+  document.getElementById('qr-url').textContent = page.url;
+  const canvas = document.getElementById('qr-canvas');
+  QRCode.toCanvas(canvas, page.url, { width: 240, margin: 2, color: { dark: '#0c1b33', light: '#ffffff' } });
+  const prev = document.getElementById('qr-prev');
+  const next = document.getElementById('qr-next');
+  if (prev) prev.disabled = qrIdx === 0;
+  if (next) next.disabled = qrIdx === QR_PAGES.length - 1;
+  const ctr = document.getElementById('qr-counter');
+  if (ctr) ctr.textContent = QR_PAGES.length > 1 ? `${qrIdx+1} / ${QR_PAGES.length}` : '';
+}
+</script>
+<div id="qr-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onclick="if(event.target===this)hideQR()">
+  <div class="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-xs text-center">
+    <div class="flex items-center justify-between mb-4">
+      <span id="qr-label" class="font-semibold text-slate-800 text-sm"></span>
+      <button onclick="hideQR()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">×</button>
+    </div>
+    <canvas id="qr-canvas" class="mx-auto rounded-xl border border-slate-100 shadow-sm"></canvas>
+    <p id="qr-url" class="text-xs text-slate-400 mt-3 break-all font-mono leading-relaxed"></p>
+    {% if event.group_self_registration_enabled %}
+    <div class="flex items-center justify-center gap-3 mt-3">
+      <button id="qr-prev" onclick="renderQR(qrIdx-1)" class="text-navy disabled:opacity-30 text-2xl px-2 leading-none">‹</button>
+      <span id="qr-counter" class="text-xs text-slate-400 w-12 tabular-nums"></span>
+      <button id="qr-next" onclick="renderQR(qrIdx+1)" class="text-navy disabled:opacity-30 text-2xl px-2 leading-none">›</button>
+    </div>
+    {% endif %}
+    <button onclick="document.getElementById('qr-canvas').toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='helm-qr.png';a.click()})"
+      class="mt-4 w-full text-xs border border-slate-200 text-slate-500 hover:bg-slate-50 rounded-xl py-2 transition">
+      💾 Download PNG
+    </button>
+  </div>
+</div>
+{% endblock %}
+{% endif %}

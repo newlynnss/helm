@@ -41,6 +41,45 @@ window.addEventListener('appinstalled', () => {
   _deferredInstallPrompt = null;
 });
 
+// ── Notification permission prompt ───────────────────────────────────────
+(function () {
+  function maybeShowNotifPrompt() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission !== 'default') return;
+    if (localStorage.getItem('notif-dismissed')) return;
+
+    const bar = document.getElementById('notif-prompt-bar');
+    if (!bar) return;
+
+    // Show after PWA bar might have appeared, stagger slightly
+    setTimeout(() => bar.classList.remove('hidden'), 4000);
+
+    document.getElementById('notif-enable-btn').addEventListener('click', async () => {
+      bar.classList.add('hidden');
+      const result = await Notification.requestPermission();
+      if (result === 'granted') {
+        try {
+          new Notification('Notifications enabled ✓', {
+            body: 'You\'ll receive alerts for race starts and broadcasts.',
+            icon: '/static/icons/icon-192.png',
+          });
+        } catch (_) {}
+      }
+    });
+
+    document.getElementById('notif-dismiss-btn').addEventListener('click', () => {
+      bar.classList.add('hidden');
+      localStorage.setItem('notif-dismissed', '1');
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', maybeShowNotifPrompt);
+  } else {
+    maybeShowNotifPrompt();
+  }
+})();
+
 // ── Auto-dismiss flash messages after 5s ─────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   const flash = document.getElementById('flash-msg');

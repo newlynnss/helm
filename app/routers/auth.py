@@ -264,6 +264,7 @@ def join_group(
     contact_name: str = Form(""),
     contact_email: str = Form(""),
     district: str = Form(""),
+    custom_group_code: str = Form(""),
     db: Session = Depends(get_db),
 ):
     event_code = event_code.strip().upper()
@@ -293,7 +294,23 @@ def join_group(
         if not group_name.strip():
             return _render_error("Please enter your group name.")
 
-        code = generate_group_access_code(event.id, db)
+        custom = custom_group_code.strip().upper()
+        if custom and event.allow_custom_group_codes:
+            # Validate: alphanumeric/hyphen only, reasonable length
+            import re
+            if not re.match(r'^[A-Z0-9\-]{3,20}$', custom):
+                return _render_error("Access code must be 3–20 characters (letters, numbers, hyphens only).")
+            # Check uniqueness within this event
+            taken = db.query(Group).filter(
+                Group.event_id == event.id,
+                Group.group_access_code == custom,
+            ).first()
+            if taken:
+                return _render_error("That access code is already in use — please choose another.")
+            code = custom
+        else:
+            code = generate_group_access_code(event.id, db)
+
         group = Group(
             event_id=event.id,
             name=group_name.strip(),

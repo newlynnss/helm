@@ -30,6 +30,18 @@
               <div class="text-xs text-gray-500">Scored activity</div>
             </div>
           </label>
+          {%- for item in [('⛵', 'Sailing', 'Sailing race'), ('🛶', 'Kayaking', 'Kayak race'), ('🔄', 'Relay', 'Relay event'), ('🚤', 'Rowing', 'Rowing race')] %}
+          <div class="flex items-center gap-2 border rounded-xl px-4 py-3 bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed select-none">
+            <input type="radio" disabled class="accent-slate-400">
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-medium text-slate-500 flex items-center gap-2">
+                {{ item[0] }} {{ item[1] }}
+                <span class="text-xs font-semibold bg-slate-200 text-slate-500 px-1.5 py-0.5 rounded-full">Coming soon</span>
+              </div>
+              <div class="text-xs text-slate-400">{{ item[2] }}</div>
+            </div>
+          </div>
+          {%- endfor %}
         </div>
       </div>
 
@@ -58,7 +70,7 @@
           {% endfor %}
         </select>
         <p class="text-xs text-gray-400 mt-1">
-          Manage slots on the <a href="/events/{{ event.id }}/structure" class="text-navy underline">Event Structure</a> page.
+          Manage slots on the <a href="/events/{{ event.id }}/structure" class="text-navy underline">Event Schedule</a> page.
         </p>
       </div>
       {% else %}

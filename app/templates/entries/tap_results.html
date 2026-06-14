@@ -33,6 +33,13 @@
   </div>
   {% endif %}
 
+  {# Multi-marshal banner #}
+  <div id="collab-banner" class="hidden mb-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
+    <span class="text-xl flex-shrink-0">⚠️</span>
+    <div class="flex-1 text-sm text-amber-800"><strong>Another marshal has saved results</strong> for this class. Your tap order is preserved — tap Save when done.</div>
+    <button onclick="document.getElementById('collab-banner').classList.add('hidden')" class="text-amber-400 hover:text-amber-600 text-xl leading-none">×</button>
+  </div>
+
   {# Instructions #}
   <div class="bg-navy/5 border border-navy/10 rounded-2xl p-3 mb-4 text-xs text-slate-600 flex gap-2 items-start">
     <span class="text-base flex-shrink-0">👆</span>
@@ -310,5 +317,20 @@ function undoDns(id) {
 }
 
 init();
+
+// Multi-marshal: listen for results saved by another marshal on this class
+(function() {
+  const CLASS_ID = {{ race_class.id }};
+  const es = new EventSource('/sse');
+  es.addEventListener('results_updated', function(e) {
+    try {
+      const d = JSON.parse(e.data);
+      if (d.class_id === CLASS_ID) {
+        document.getElementById('collab-banner').classList.remove('hidden');
+      }
+    } catch(_) {}
+  });
+  es.onerror = function() { es.close(); };
+})();
 </script>
 {% endblock %}

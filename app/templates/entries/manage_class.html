@@ -154,43 +154,112 @@
       </div>
       {% endif %}
 
-      {# Heats — shown below entry list if any exist #}
+      {# Rounds & Heats — grouped by round type #}
       {% if heats or can_manage %}
-      <div class="card p-4 mt-4">
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-sm font-semibold text-slate-700">Heats</span>
+      {% set round_order = ['heat','quarter_final','semi_final','final'] %}
+      {% set round_labels = {'heat':'Heats','quarter_final':'Quarter-Finals','semi_final':'Semi-Finals','final':'Final'} %}
+      {% set round_icons = {'heat':'🔥','quarter_final':'🏅','semi_final':'🥈','final':'🏆'} %}
+      <div class="card mt-4 overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <span class="text-sm font-semibold text-slate-700">Rounds &amp; Heats</span>
           {% if can_manage %}
           <button onclick="document.getElementById('heat-add').classList.toggle('hidden')"
-            class="text-xs text-navy hover:underline font-medium">+ Add Heat</button>
+            class="text-xs text-navy hover:underline font-medium">+ Add Heat / Round</button>
           {% endif %}
         </div>
-        {% if heats %}
-        <div class="flex flex-wrap gap-2 mb-3">
-          {% for heat in heats %}
-          <div class="flex items-center gap-1.5 bg-slate-100 rounded-xl px-3 py-1.5 text-xs">
-            <span class="font-medium text-slate-700">{{ heat.name or 'Heat ' ~ heat.heat_number }}</span>
-            <span class="text-slate-400 capitalize">· {{ heat.status }}</span>
-            {% if can_manage %}
-            <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/delete"
-              data-confirm="Delete {{ heat.name }}?" class="inline">
-              <button class="text-slate-300 hover:text-red-500 text-sm ml-1">×</button>
-            </form>
-            {% endif %}
+
+        {% for rt in round_order %}
+        {% set rt_heats = heats | selectattr('round_type', 'equalto', rt) | list %}
+        {% if rt_heats %}
+        <div class="px-4 py-3 border-b border-slate-50">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="text-base">{{ round_icons[rt] }}</span>
+            <span class="text-xs font-bold text-slate-600 uppercase tracking-wide">{{ round_labels[rt] }}</span>
           </div>
-          {% endfor %}
+          <div class="flex flex-wrap gap-2">
+            {% for heat in rt_heats %}
+            <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs">
+              <div>
+                <span class="font-semibold text-slate-700">{{ heat.name or (round_labels[rt] ~ ' ' ~ heat.heat_number) }}</span>
+                <span class="text-slate-400 ml-1 capitalize">· {{ heat.status }}</span>
+                {% if heat.heat_time %}<span class="text-slate-400 ml-1">{{ heat.heat_time }}</span>{% endif %}
+              </div>
+              {% if can_manage %}
+              <div class="flex items-center gap-1 ml-1">
+                {# Advance button — only if next round exists in sequence #}
+                {% set rt_idx = loop.index0 %}
+                {% set next_rounds = {'heat': [('semi_final','Semi-Final'),('final','Final')], 'quarter_final': [('semi_final','Semi-Final'),('final','Final')], 'semi_final': [('final','Final')], 'final': []} %}
+                {% if next_rounds[rt] %}
+                <button onclick="document.getElementById('advance-{{ heat.id }}').classList.toggle('hidden')"
+                  class="text-xs bg-brass/10 hover:bg-brass/20 text-brass-dark border border-brass/30 px-2 py-0.5 rounded-lg transition font-medium">
+                  Advance →
+                </button>
+                {% endif %}
+                <form method="post" action="/races/{{ race.id }}/heats/{{ heat.id }}/delete"
+                  data-confirm="Delete {{ heat.name or 'this heat' }}?" class="inline">
+                  <button class="text-slate-300 hover:text-red-500 text-base leading-none ml-1">×</button>
+                </form>
+              </div>
+              {% endif %}
+            </div>
+            {# Advance panel #}
+            {% if can_manage and next_rounds[rt] %}
+            <div id="advance-{{ heat.id }}" class="hidden w-full mt-1">
+              <form method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/heats/{{ heat.id }}/advance"
+                    class="flex flex-wrap gap-2 items-end bg-brass/5 border border-brass/20 rounded-xl p-3">
+                <div>
+                  <label class="block text-xs text-slate-500 mb-1">Advance to</label>
+                  <select name="round_type" class="input text-xs py-1.5 bg-white">
+                    {% for rt_val, rt_name in next_rounds[rt] %}
+                    <option value="{{ rt_val }}">{{ rt_name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs text-slate-500 mb-1">Top N entries</label>
+                  <input type="number" name="top_n" min="1" placeholder="all"
+                    class="input text-xs py-1.5 w-20">
+                </div>
+                <button type="submit"
+                  class="bg-brass hover:bg-brass-dark text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition">
+                  Create Round &amp; Advance
+                </button>
+                <button type="button" onclick="document.getElementById('advance-{{ heat.id }}').classList.add('hidden')"
+                  class="text-xs text-slate-400 hover:text-slate-600">Cancel</button>
+              </form>
+            </div>
+            {% endif %}
+            {% endfor %}
+          </div>
         </div>
         {% endif %}
+        {% endfor %}
+
         {% if can_manage %}
         <form id="heat-add" method="post" action="/races/{{ race.id }}/classes/{{ race_class.id }}/heats/add"
-          class="hidden space-y-2">
-          <div class="flex gap-2">
-            <input type="text" name="name" placeholder="Heat name (e.g. Heat A)"
-              class="flex-1 input text-sm py-2">
-            <input type="time" name="heat_time" class="w-28 input text-sm py-2" title="Scheduled start">
+          class="hidden p-4 space-y-2 bg-slate-50">
+          <div class="flex gap-2 flex-wrap">
+            <div class="flex-1 min-w-32">
+              <label class="block text-xs text-slate-500 mb-1">Round type</label>
+              <select name="round_type" class="input text-sm py-2 bg-white">
+                <option value="heat">Heat</option>
+                <option value="quarter_final">Quarter-Final</option>
+                <option value="semi_final">Semi-Final</option>
+                <option value="final">Final</option>
+              </select>
+            </div>
+            <div class="flex-1 min-w-36">
+              <label class="block text-xs text-slate-500 mb-1">Name (optional)</label>
+              <input type="text" name="name" placeholder="e.g. Heat A" class="input text-sm py-2">
+            </div>
+            <div class="w-28">
+              <label class="block text-xs text-slate-500 mb-1">Start time</label>
+              <input type="time" name="heat_time" class="input text-sm py-2">
+            </div>
           </div>
           <div class="flex gap-2">
             <input type="text" name="location" placeholder="Location (optional)" class="flex-1 input text-sm py-2">
-            <button type="submit" class="bg-navy text-white text-sm px-4 py-2 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">Add Heat</button>
+            <button type="submit" class="bg-navy text-white text-sm px-4 py-2 rounded-xl hover:bg-navy-600 transition whitespace-nowrap">Add</button>
           </div>
         </form>
         {% endif %}
@@ -235,8 +304,9 @@
                 <option value="">— select scout —</option>
                 {% for p in scouts %}
                 <option value="{{ p.id }}" data-name="{{ p.full_name | lower }}"
+                  data-bib="{{ p.bib_number or '' }}"
                   {% if p.id in entered_sids %}data-entered="1"{% endif %}>
-                  {{ p.full_name }} — {{ p.group.name if p.group else '?' }}
+                  {{ p.full_name }}{% if p.bib_number %} [#{{ p.bib_number }}]{% endif %} — {{ p.group.name if p.group else '?' }}
                   {% if p.id in entered_sids %} ✓{% endif %}
                 </option>
                 {% endfor %}
@@ -370,7 +440,20 @@ document.getElementById('p-search').addEventListener('input', function() {
     opt.style.display = match ? '' : 'none';
     if (match && !first) first = opt;
   });
-  if (first && q) sel.value = first.value;
+  if (first && q) { sel.value = first.value; sel.dispatchEvent(new Event('change')); }
+});
+
+document.getElementById('p-select').addEventListener('change', function() {
+  const opt = this.options[this.selectedIndex];
+  const bibInput = this.closest('form').querySelector('input[name="bib_number"]');
+  if (opt && opt.dataset.bib && !bibInput.dataset.userEdited) {
+    bibInput.value = opt.dataset.bib;
+  } else if (!opt || !opt.value) {
+    if (!bibInput.dataset.userEdited) bibInput.value = '';
+  }
+});
+document.querySelector('#panel-existing input[name="bib_number"]').addEventListener('input', function() {
+  this.dataset.userEdited = this.value ? '1' : '';
 });
 </script>
 {% endblock %}

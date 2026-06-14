@@ -48,6 +48,8 @@ class Event(Base):
     group_self_registration_enabled = Column(Boolean, default=False)
     # Whether the event uses a defined slot structure for scheduling
     structure_enabled = Column(Boolean, default=False)
+    # Whether groups can choose their own access code during self-registration
+    allow_custom_group_codes = Column(Boolean, default=False)
     created_at = Column(DateTime, server_default=func.now())
 
     organiser = relationship(
@@ -159,6 +161,7 @@ class Scout(Base):
     full_name = Column(String(100), nullable=False)
     date_of_birth = Column(Date)
     group_id = Column(Integer, ForeignKey("groups.id"), nullable=False)
+    bib_number = Column(String(20), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
     group = relationship("Group", back_populates="scouts")
@@ -413,6 +416,8 @@ class Heat(Base):
     class_id = Column(Integer, ForeignKey("race_classes.id"), nullable=True)
     heat_number = Column(Integer, nullable=False, default=1)
     name = Column(String(100))
+    # heat | quarter_final | semi_final | final
+    round_type = Column(String(20), default="heat", nullable=False)
     status = Column(String(20), default="scheduled")
     started_at = Column(DateTime, nullable=True)
     # Scheduling — heat can override the class/race time and location

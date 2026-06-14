@@ -242,6 +242,7 @@ def add_scout(
     request: Request,
     full_name: str = Form(...),
     date_of_birth: str = Form(""),
+    bib_number: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -257,6 +258,7 @@ def add_scout(
         full_name=full_name.strip(),
         date_of_birth=dob,
         group_id=group_id,
+        bib_number=bib_number.strip() or None,
     ))
     db.commit()
     return RedirectResponse(
@@ -273,6 +275,7 @@ def edit_scout(
     request: Request,
     full_name: str = Form(...),
     date_of_birth: str = Form(""),
+    bib_number: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = get_current_user(request, db)
@@ -289,6 +292,7 @@ def edit_scout(
 
     s.full_name = full_name.strip()
     s.date_of_birth = date.fromisoformat(date_of_birth) if date_of_birth.strip() else None
+    s.bib_number = bib_number.strip() or None
     db.commit()
     return RedirectResponse(f"/events/{event_id}/groups/{group_id}", status_code=303)
 

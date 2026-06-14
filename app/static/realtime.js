@@ -231,12 +231,6 @@
     setInterval(checkRaceAlerts, 60000);
     checkRaceAlerts();
 
-    // Request notification permission politely after a short delay
-    if ('Notification' in window && Notification.permission === 'default') {
-      setTimeout(function () {
-        Notification.requestPermission();
-      }, 5000);
-    }
   });
 
   // Reconnect when tab becomes visible again

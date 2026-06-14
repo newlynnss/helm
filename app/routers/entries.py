@@ -530,6 +530,9 @@ async def quick_add_entry(
         if not s:
             return RedirectResponse(flash_url(redirect_url, "Scout not found", "error"), status_code=303)
         sid, gid = s.id, s.group_id
+        # Default bib from the scout's event-level bib if not overridden
+        if not bib and s.bib_number:
+            bib = s.bib_number
 
     dup = db.query(Entry).filter(
         Entry.race_id == race_id, Entry.class_id == class_id,
@@ -703,6 +706,98 @@ def update_entry_status(
             f"/races/{entry.race_id}/classes/{entry.class_id}/manage",
             f"Entry status set to {status}",
         ),
+        status_code=303,
+    )
+
+
+_ROUND_SEQUENCE = ["heat", "quarter_final", "semi_final", "final"]
+_ROUND_LABELS = {
+    "heat": "Heat", "quarter_final": "Quarter-Final",
+    "semi_final": "Semi-Final", "final": "Final",
+}
+
+
+@router.post("/races/{race_id}/classes/{class_id}/heats/{heat_id}/advance")
+async def advance_to_next_round(
+    race_id: int,
+    class_id: int,
+    heat_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Advance top-N entries from a heat into a new next-round heat."""
+    user = get_current_user(request, db)
+    race = db.query(Race).options(
+        joinedload(Race.event).joinedload(Event.assignments)
+    ).filter(Race.id == race_id).first()
+    if not race or not user or not _can_manage(user, race.event):
+        raise HTTPException(403)
+
+    heat = db.query(Heat).filter(Heat.id == heat_id, Heat.race_id == race_id, Heat.class_id == class_id).first()
+    if not heat:
+        raise HTTPException(404)
+
+    form = await request.form()
+    top_n_raw = form.get("top_n", "").strip()
+    new_round_type = form.get("round_type", "").strip()
+    if not new_round_type or new_round_type not in _ROUND_SEQUENCE:
+        return RedirectResponse(
+            flash_url(f"/races/{race_id}/classes/{class_id}/manage", "Invalid round type", "error"),
+            status_code=303,
+        )
+
+    # Get entries from this heat ordered by result place
+    heat_entries = db.query(Entry).options(joinedload(Entry.result)).filter(
+        Entry.heat_id == heat_id, Entry.class_id == class_id, Entry.status != "scratched"
+    ).all()
+
+    # Sort: placed first (by place), then unplaced
+    placed = sorted([e for e in heat_entries if e.result and e.result.place], key=lambda e: e.result.place)
+    unplaced = [e for e in heat_entries if not (e.result and e.result.place)]
+    ordered = placed + unplaced
+
+    if top_n_raw.isdigit():
+        ordered = ordered[:int(top_n_raw)]
+
+    if not ordered:
+        return RedirectResponse(
+            flash_url(f"/races/{race_id}/classes/{class_id}/manage", "No entries to advance", "error"),
+            status_code=303,
+        )
+
+    # Create the new heat
+    existing_of_type = db.query(Heat).filter(
+        Heat.race_id == race_id, Heat.class_id == class_id, Heat.round_type == new_round_type
+    ).count()
+    new_heat = Heat(
+        race_id=race_id,
+        class_id=class_id,
+        heat_number=existing_of_type + 1,
+        round_type=new_round_type,
+        name=f"{_ROUND_LABELS[new_round_type]} {existing_of_type + 1}" if existing_of_type else _ROUND_LABELS[new_round_type],
+        status="scheduled",
+    )
+    db.add(new_heat)
+    db.flush()
+
+    # Assign entries to the new heat
+    for entry in ordered:
+        db.add(Entry(
+            race_id=race_id,
+            class_id=class_id,
+            entry_type=entry.entry_type,
+            group_id=entry.group_id,
+            crew_id=entry.crew_id,
+            scout_id=entry.scout_id,
+            bib_number=entry.bib_number,
+            heat_id=new_heat.id,
+            registered_by=user.id,
+        ))
+
+    db.commit()
+    label = _ROUND_LABELS[new_round_type]
+    return RedirectResponse(
+        flash_url(f"/races/{race_id}/classes/{class_id}/manage", f"{len(ordered)} entries advanced to {label} ✓"),
         status_code=303,
     )
 

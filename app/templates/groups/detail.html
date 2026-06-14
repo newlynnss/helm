@@ -111,6 +111,7 @@
         <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/add" class="space-y-2">
           <input type="text" name="full_name" required placeholder="Full name" class="input text-sm py-2">
           <input type="date" name="date_of_birth" class="input text-sm py-2">
+          <input type="text" name="bib_number" placeholder="Bib / start no. (optional)" class="input text-sm py-2 font-mono">
           <button type="submit" class="btn-primary w-full text-sm py-2">Add Scout</button>
         </form>
       </div>
@@ -132,9 +133,10 @@
             </span>
             <div class="min-w-0">
               <div class="text-sm font-medium text-slate-800 truncate">{{ s.full_name }}</div>
-              {% if s.date_of_birth %}
-              <div class="text-xs text-slate-400">{{ s.date_of_birth.strftime('%d %b %Y') }}</div>
-              {% endif %}
+              <div class="flex flex-wrap gap-x-3 text-xs text-slate-400">
+                {% if s.date_of_birth %}<span>{{ s.date_of_birth.strftime('%d %b %Y') }}</span>{% endif %}
+                {% if s.bib_number %}<span class="font-mono font-bold text-navy">#{{ s.bib_number }}</span>{% endif %}
+              </div>
               {% if st[0] == 'out' and st[1] %}
               <div class="text-xs font-semibold text-red-600">OUT — {{ st[1].race.name }}</div>
               {% elif st[0] == 'next' and st[2] %}
@@ -145,6 +147,10 @@
             </div>
           </div>
           <div class="flex gap-1 flex-shrink-0">
+            {% if can_edit %}
+            <button onclick="toggleSection('edit-scout-{{ s.id }}')"
+              class="text-xs text-slate-400 hover:text-navy px-1.5 py-1 rounded transition">✏️</button>
+            {% endif %}
             {# Loan button for managers #}
             {% if can_manage_loans and other_groups %}
             <button onclick="toggleSection('loan-{{ s.id }}')"
@@ -158,6 +164,21 @@
             {% endif %}
           </div>
         </div>
+        {% if can_edit %}
+        <div id="edit-scout-{{ s.id }}" class="hidden px-5 py-3 bg-slate-50 border-t border-slate-100">
+          <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/edit"
+                class="grid grid-cols-2 gap-2">
+            <input type="text" name="full_name" value="{{ s.full_name }}" required
+                   placeholder="Full name" class="input text-sm py-1.5 col-span-2">
+            <input type="date" name="date_of_birth"
+                   value="{{ s.date_of_birth.isoformat() if s.date_of_birth else '' }}"
+                   class="input text-sm py-1.5">
+            <input type="text" name="bib_number" value="{{ s.bib_number or '' }}"
+                   placeholder="Bib #" class="input text-sm py-1.5 font-mono">
+            <button type="submit" class="col-span-2 btn-primary text-sm py-1.5">Save</button>
+          </form>
+        </div>
+        {% endif %}
         {% if can_manage_loans and other_groups %}
         <div id="loan-{{ s.id }}" class="hidden px-5 py-3 bg-amber-50 border-t border-amber-100">
           <form method="post" action="/events/{{ event.id }}/groups/{{ group.id }}/scouts/{{ s.id }}/loan"
